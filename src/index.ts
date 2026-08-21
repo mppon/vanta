@@ -2,6 +2,7 @@ import { VantaAgent } from '../packages/agent'
 import { ToolManage, ReadFileTool } from '../packages/tool'
 import process from 'node:process'
 import dotenv from 'dotenv'
+import { VantaUI } from '../packages/tui'
 dotenv.config();
 
 const read = new ReadFileTool()
@@ -17,26 +18,4 @@ const vanta = new VantaAgent({
   model: 'deepseek-v4-flash'
 })
 
-const msg = vanta.createUserMessages('hello')
-
-console.log("running...")
-
-for await (const event of vanta.run(msg)) {
-  if (event.type === 'text') {
-    console.log("msg:", event.content)
-  }
-  if (event.type === 'thinking') {
-    console.log("thinking:", event.content)
-  }
-}
-
-const msg2 = vanta.createUserMessages('帮我读取一下README.md中的内容')
-
-for await (const event of vanta.run(msg2)) {
-  if (event.type === 'text') {
-    console.log("msg:", event.content)
-  }
-  if (event.type === 'thinking') {
-    console.log("thinking:", event.content)
-  }
-}
+new VantaUI(vanta)

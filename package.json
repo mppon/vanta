@@ -40,6 +40,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.116.0",
+    "@earendil-works/pi-tui": "^0.84.2",
     "dotenv": "^17.4.2"
   }
 }
