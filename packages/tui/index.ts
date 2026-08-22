@@ -49,6 +49,7 @@ class VantaUI {
 
 
   public run() {
+    console.clear()
     this.tui.setFocus(this.editor);
     this.tui.start();
   }
