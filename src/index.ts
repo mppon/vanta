@@ -18,4 +18,6 @@ const vanta = new VantaAgent({
   model: 'deepseek-v4-flash'
 })
 
-new VantaUI(vanta)
+const ui = new VantaUI(vanta)
+
+ui.run()

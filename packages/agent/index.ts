@@ -2,7 +2,7 @@ import { ToolManage } from '../tool'
 import { type ToolDefinition, type ToolResult } from '../tool/base'
 import { Client, type ClientOptions } from './client'
 import type { ContentYieldBlocks } from './client/anthropic-client'
-import { type AgentMessage, type MessageToolResult } from './types'
+import { type AgentMessage, type MessageToolResult, type UserMessages } from './types'
 
 type VantAgentOptions = ClientOptions & {
   toolManage: ToolManage
@@ -20,7 +20,7 @@ class VantaAgent {
     this.tools = this.toolManage.getAllToolsDefinition()
   }
 
-  public createUserMessages(content: string): AgentMessage {
+  public createUserMessages(content: string): UserMessages {
     return {
       role: 'user',
       content
