@@ -8,6 +8,7 @@ import { AnthropicClient } from '../packages/agent/client/anthropic-client'
 import type { AgentMessage } from '../packages/agent/types'
 import { ToolManage } from '../packages/tool'
 import { BaseTool } from '../packages/tool/base'
+import { EditFileTool } from '../packages/tool/edit'
 import { ReadFileTool } from '../packages/tool/read'
 import { WriteFileTool } from '../packages/tool/write'
 
@@ -248,4 +249,132 @@ test('validates write input, missing parents and cancellation', async () => {
   assert.equal(invalid.error?.code, 'INVALID_INPUT')
   assert.equal(missingParent.error?.code, 'PARENT_NOT_FOUND')
   assert.equal(cancelled.error?.code, 'WRITE_CANCELLED')
+})
+
+test('edits a unique exact match and reports its range', async () => {
+  const filePath = path.join(workspaceRoot, 'edit-unique.txt')
+  await fs.writeFile(filePath, 'alpha\nbravo\ncharlie\n')
+  const tool = new EditFileTool({ workspaceRoot })
+
+  const result = await tool.execute({
+    path: 'edit-unique.txt',
+    old_text: 'bravo',
+    new_text: 'BRAVO'
+  })
+
+  assert.equal(result.success, true)
+  assert.equal(result.metadata?.replacement_count, 1)
+  assert.deepEqual(result.metadata?.ranges, [{ start_line: 2, end_line: 2 }])
+  assert.equal(await fs.readFile(filePath, 'utf8'), 'alpha\nBRAVO\ncharlie\n')
+})
+
+test('rejects ambiguous edits unless replace_all is explicit', async () => {
+  const filePath = path.join(workspaceRoot, 'edit-many.txt')
+  await fs.writeFile(filePath, 'value value value')
+  const tool = new EditFileTool({ workspaceRoot })
+
+  const ambiguous = await tool.execute({
+    path: 'edit-many.txt',
+    old_text: 'value',
+    new_text: 'item'
+  })
+  const replaced = await tool.execute({
+    path: 'edit-many.txt',
+    old_text: 'value',
+    new_text: 'item',
+    replace_all: true
+  })
+
+  assert.equal(ambiguous.error?.code, 'AMBIGUOUS_MATCH')
+  assert.equal(replaced.metadata?.replacement_count, 3)
+  assert.equal(await fs.readFile(filePath, 'utf8'), 'item item item')
+})
+
+test('reports missing text and stale hashes without changing the file', async () => {
+  const filePath = path.join(workspaceRoot, 'edit-conflict.txt')
+  await fs.writeFile(filePath, 'original')
+  const tool = new EditFileTool({ workspaceRoot })
+
+  const missing = await tool.execute({
+    path: 'edit-conflict.txt',
+    old_text: 'absent',
+    new_text: 'replacement'
+  })
+  const conflict = await tool.execute({
+    path: 'edit-conflict.txt',
+    old_text: 'original',
+    new_text: 'replacement',
+    expected_sha256: '0'.repeat(64)
+  })
+
+  assert.equal(missing.error?.code, 'TEXT_NOT_FOUND')
+  assert.equal(conflict.error?.code, 'EDIT_CONFLICT')
+  assert.equal(await fs.readFile(filePath, 'utf8'), 'original')
+})
+
+test('allows only one concurrent edit against the same file version', async () => {
+  const filePath = path.join(workspaceRoot, 'edit-concurrent.txt')
+  await fs.writeFile(filePath, 'base')
+  const expectedSha256 = createHash('sha256').update('base').digest('hex')
+  const tool = new EditFileTool({ workspaceRoot })
+
+  const results = await Promise.all([
+    tool.execute({
+      path: 'edit-concurrent.txt',
+      old_text: 'base',
+      new_text: 'first',
+      expected_sha256: expectedSha256
+    }),
+    tool.execute({
+      path: 'edit-concurrent.txt',
+      old_text: 'base',
+      new_text: 'second',
+      expected_sha256: expectedSha256
+    })
+  ])
+
+  assert.equal(results.filter(result => result.success).length, 1)
+  assert.equal(results.filter(result => result.error?.code === 'EDIT_CONFLICT').length, 1)
+  assert.ok(['first', 'second'].includes(await fs.readFile(filePath, 'utf8')))
+})
+
+test('rejects unsafe, binary and oversized edit targets', async () => {
+  const outsideFile = path.join(sandboxRoot, 'outside-edit.txt')
+  await fs.writeFile(outsideFile, 'outside')
+  await fs.symlink(outsideFile, path.join(workspaceRoot, 'edit-link'))
+  await fs.writeFile(path.join(workspaceRoot, 'edit-binary.bin'), Buffer.from([0, 1, 2]))
+  await fs.writeFile(path.join(workspaceRoot, 'edit-large.txt'), '12345')
+  await fs.mkdir(path.join(workspaceRoot, '.git'), { recursive: true })
+  await fs.writeFile(path.join(workspaceRoot, '.git', 'edit-config'), 'before')
+  const tool = new EditFileTool({ workspaceRoot, maxFileBytes: 4 })
+
+  const outside = await tool.execute({ path: '../outside-edit.txt', old_text: 'x', new_text: 'y' })
+  const symlink = await tool.execute({ path: 'edit-link', old_text: 'x', new_text: 'y' })
+  const binary = await tool.execute({ path: 'edit-binary.bin', old_text: 'x', new_text: 'y' })
+  const oversized = await tool.execute({ path: 'edit-large.txt', old_text: '1', new_text: 'x' })
+  const gitMetadata = await tool.execute({
+    path: '.git/edit-config',
+    old_text: 'before',
+    new_text: 'after'
+  })
+
+  assert.equal(outside.error?.code, 'OUTSIDE_WORKSPACE')
+  assert.equal(symlink.error?.code, 'NOT_REGULAR_FILE')
+  assert.equal(binary.error?.code, 'BINARY_FILE')
+  assert.equal(oversized.error?.code, 'FILE_TOO_LARGE')
+  assert.equal(gitMetadata.error?.code, 'PROTECTED_PATH')
+})
+
+test('validates edit input and supports cancellation', async () => {
+  const tool = new EditFileTool({ workspaceRoot })
+  const invalid = await tool.execute({ path: 'x', old_text: '', new_text: 'y' })
+  const abortController = new AbortController()
+  abortController.abort()
+  const cancelled = await tool.execute(
+    { path: 'edit-unique.txt', old_text: 'alpha', new_text: 'ALPHA' },
+    { signal: abortController.signal }
+  )
+
+  assert.equal(invalid.error?.code, 'INVALID_INPUT')
+  assert.equal(cancelled.error?.code, 'EDIT_CANCELLED')
 })

@@ -1,4 +1,5 @@
 import { BaseTool, type ToolExecutionContext, type ToolResult } from "./base"
+import { EditFileTool } from './edit'
 import { ReadFileTool } from './read'
 import { WriteFileTool } from './write'
 class ToolManage {
@@ -104,6 +105,7 @@ class ToolManage {
 }
 
 export {
+  EditFileTool,
   ToolManage,
   ReadFileTool,
   WriteFileTool
