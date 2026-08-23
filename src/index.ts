@@ -1,5 +1,13 @@
 import { VantaAgent } from '../packages/agent'
-import { EditFileTool, ToolManage, ReadFileTool, WriteFileTool } from '../packages/tool'
+import {
+  EditFileTool,
+  FindTool,
+  GrepTool,
+  LsTool,
+  ToolManage,
+  ReadFileTool,
+  WriteFileTool
+} from '../packages/tool'
 import process from 'node:process'
 import dotenv from 'dotenv'
 import { VantaUI } from '../packages/tui'
@@ -8,10 +16,16 @@ dotenv.config();
 const read = new ReadFileTool()
 const write = new WriteFileTool()
 const edit = new EditFileTool()
+const grep = new GrepTool()
+const find = new FindTool()
+const ls = new LsTool()
 const tool_manage = new ToolManage([
   read,
   write,
-  edit
+  edit,
+  grep,
+  find,
+  ls
 ])
 
 const vanta = new VantaAgent({

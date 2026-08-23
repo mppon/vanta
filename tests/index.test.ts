@@ -9,6 +9,9 @@ import type { AgentMessage } from '../packages/agent/types'
 import { ToolManage } from '../packages/tool'
 import { BaseTool } from '../packages/tool/base'
 import { EditFileTool } from '../packages/tool/edit'
+import { FindTool } from '../packages/tool/find'
+import { GrepTool } from '../packages/tool/grep'
+import { LsTool } from '../packages/tool/ls'
 import { ReadFileTool } from '../packages/tool/read'
 import { WriteFileTool } from '../packages/tool/write'
 
@@ -377,4 +380,124 @@ test('validates edit input and supports cancellation', async () => {
 
   assert.equal(invalid.error?.code, 'INVALID_INPUT')
   assert.equal(cancelled.error?.code, 'EDIT_CANCELLED')
+})
+
+test('grep searches regex and literal text with bounded results', async () => {
+  const directory = path.join(workspaceRoot, 'grep-case')
+  await fs.mkdir(directory)
+  await fs.writeFile(path.join(directory, 'one.ts'), 'alpha\nTODO(12) first\nTODO(34) second\n')
+  await fs.writeFile(path.join(directory, 'two.md'), 'todo(56) lower\n')
+  const tool = new GrepTool({ workspaceRoot })
+
+  const regex = await tool.execute({
+    pattern: 'TODO\\([0-9]+\\)',
+    path: 'grep-case',
+    include: ['*.ts'],
+    max_results: 1
+  })
+  const literal = await tool.execute({
+    pattern: 'todo(56)',
+    path: 'grep-case',
+    literal: true,
+    case_sensitive: false
+  })
+
+  assert.equal(regex.success, true)
+  assert.match(regex.content, /grep-case\/one\.ts:2:1: TODO\(12\) first/)
+  assert.equal(regex.metadata?.result_count, 1)
+  assert.equal(regex.metadata?.truncated, true)
+  assert.equal(literal.success, true)
+  assert.match(literal.content, /grep-case\/two\.md:1:1: todo\(56\) lower/)
+})
+
+test('grep reports invalid patterns and a missing ripgrep dependency', async () => {
+  const invalid = await new GrepTool({ workspaceRoot }).execute({ pattern: '(', path: '.' })
+  const missing = await new GrepTool({
+    workspaceRoot,
+    rgPath: path.join(workspaceRoot, 'missing-rg')
+  }).execute({ pattern: 'text' })
+
+  assert.equal(invalid.error?.code, 'INVALID_PATTERN')
+  assert.equal(missing.error?.code, 'DEPENDENCY_MISSING')
+})
+
+test('find supports safe globs, filters and traversal bounds', async () => {
+  const directory = path.join(workspaceRoot, 'find-case')
+  await fs.mkdir(path.join(directory, 'src', 'nested'), { recursive: true })
+  await fs.mkdir(path.join(directory, '.hidden'), { recursive: true })
+  await fs.mkdir(path.join(directory, 'node_modules', 'pkg'), { recursive: true })
+  await fs.writeFile(path.join(directory, 'src', 'main.ts'), '')
+  await fs.writeFile(path.join(directory, 'src', 'nested', 'deep.ts'), '')
+  await fs.writeFile(path.join(directory, '.hidden', 'private.ts'), '')
+  await fs.writeFile(path.join(directory, 'node_modules', 'pkg', 'index.ts'), '')
+  const tool = new FindTool({ workspaceRoot })
+
+  const visible = await tool.execute({ pattern: '**/*.ts', path: 'find-case', type: 'file' })
+  const shallow = await tool.execute({
+    pattern: '*.ts',
+    path: 'find-case',
+    type: 'file',
+    max_depth: 2,
+    max_results: 1
+  })
+
+  assert.equal(visible.success, true)
+  assert.match(visible.content, /find-case\/src\/main\.ts/)
+  assert.match(visible.content, /find-case\/src\/nested\/deep\.ts/)
+  assert.doesNotMatch(visible.content, /private\.ts|node_modules/)
+  assert.equal(shallow.metadata?.result_count, 1)
+  assert.equal(shallow.metadata?.truncated, true)
+})
+
+test('ls lists metadata, hides protected entries and does not follow symlinks', async () => {
+  const directory = path.join(workspaceRoot, 'ls-case')
+  await fs.mkdir(path.join(directory, 'folder'), { recursive: true })
+  await fs.mkdir(path.join(directory, '.git'), { recursive: true })
+  await fs.writeFile(path.join(directory, 'file.txt'), 'hello')
+  await fs.writeFile(path.join(directory, '.hidden.txt'), 'hidden')
+  await fs.symlink(path.join(sandboxRoot, 'outside'), path.join(directory, 'outside-link'))
+  const tool = new LsTool({ workspaceRoot })
+
+  const normal = await tool.execute({ path: 'ls-case' })
+  const hidden = await tool.execute({ path: 'ls-case', include_hidden: true })
+  const bounded = await tool.execute({ path: 'ls-case', max_entries: 1 })
+
+  assert.equal(normal.success, true)
+  assert.match(normal.content, /^d\t-\t[^\n]+\tls-case\/folder\//m)
+  assert.match(normal.content, /^f\t5\t[^\n]+\tls-case\/file\.txt$/m)
+  assert.match(normal.content, /^l\t[^\t]+\t[^\n]+\tls-case\/outside-link$/m)
+  assert.doesNotMatch(normal.content, /\.hidden\.txt|\.git/)
+  assert.match(hidden.content, /\.hidden\.txt/)
+  assert.doesNotMatch(hidden.content, /\.git/)
+  assert.equal(normal.metadata?.protected_entries_skipped, 1)
+  assert.equal(bounded.metadata?.truncated, true)
+})
+
+test('search tools reject workspace escapes and support cancellation', async () => {
+  const outsideDirectory = path.join(sandboxRoot, 'search-outside')
+  const insideDirectory = path.join(workspaceRoot, 'search-inside')
+  await fs.mkdir(outsideDirectory)
+  await fs.mkdir(insideDirectory)
+  await fs.mkdir(path.join(insideDirectory, 'child'))
+  await fs.symlink(outsideDirectory, path.join(workspaceRoot, 'search-root-link'))
+  await fs.symlink(insideDirectory, path.join(workspaceRoot, 'search-inside-link'))
+  const grep = new GrepTool({ workspaceRoot })
+  const find = new FindTool({ workspaceRoot })
+  const ls = new LsTool({ workspaceRoot })
+
+  const [grepEscape, findEscape, lsEscape] = await Promise.all([
+    grep.execute({ pattern: 'x', path: '../search-outside' }),
+    find.execute({ pattern: '*', path: 'search-root-link' }),
+    ls.execute({ path: '../search-outside' })
+  ])
+  const intermediateSymlink = await ls.execute({ path: 'search-inside-link/child' })
+  const abortController = new AbortController()
+  abortController.abort()
+  const cancelled = await find.execute({ pattern: '*' }, { signal: abortController.signal })
+
+  assert.equal(grepEscape.error?.code, 'OUTSIDE_WORKSPACE')
+  assert.equal(findEscape.error?.code, 'SYMLINK_NOT_ALLOWED')
+  assert.equal(lsEscape.error?.code, 'OUTSIDE_WORKSPACE')
+  assert.equal(intermediateSymlink.error?.code, 'SYMLINK_NOT_ALLOWED')
+  assert.equal(cancelled.error?.code, 'SEARCH_CANCELLED')
 })
