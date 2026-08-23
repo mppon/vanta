@@ -36,10 +36,11 @@ class VantaUI {
     this.msgboard.appendMessages(user_msg)
     let isNewMessage = true
     for await (const msg of this.agent.run(user_msg)) {
-      if (msg.type === 'text') {
+      if (msg.type === 'text' || msg.type === 'thinking') {
         this.msgboard.appendMessages({
           role: 'assistant',
           content: msg.content,
+          contentType: msg.type,
           isNewMessage
         })
         isNewMessage = false

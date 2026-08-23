@@ -4,6 +4,7 @@ import { AssistantMessages } from './assistantMessages'
 interface MessagesType {
   role: 'assistant' | 'user',
   content: string
+  contentType?: 'text' | 'thinking'
   isNewMessage?: boolean
 }
 class MessagesBoard extends Container {
@@ -27,7 +28,7 @@ class MessagesBoard extends Container {
           this.currentMessage = new AssistantMessages()
           this.addChild(this.currentMessage)
         }
-        this.currentMessage.updateMessage(messages.content)
+        this.currentMessage.updateMessage(messages.content, messages.contentType ?? 'text')
         this.tui.requestRender()
         break
       }
