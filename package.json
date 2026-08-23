@@ -22,6 +22,7 @@
   ],
   "scripts": {
     "build": "tsdown",
+    "start": "npx tsx src/index.ts",
     "dev": "tsdown --watch",
     "test": "vitest",
     "typecheck": "tsc --noEmit",
