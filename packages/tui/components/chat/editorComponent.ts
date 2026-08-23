@@ -1,5 +1,6 @@
 import { Container, Editor, type EditorTheme } from "@earendil-works/pi-tui";
 import { type TuiMainScreen } from "@earendil-works/pi-tui";
+import chalk from "chalk";
 
 class EditorComponent extends Container {
   private editor: Editor
@@ -13,7 +14,7 @@ class EditorComponent extends Container {
   constructor(tui: TuiMainScreen, onSumit: (text: string) => void) {
     super()
     const editorTheme: EditorTheme = {
-      borderColor: (text) => text,
+      borderColor: (text) => chalk.gray(text),
       selectList: {
         selectedPrefix: (text) => text,
         selectedText: (text) => text,
