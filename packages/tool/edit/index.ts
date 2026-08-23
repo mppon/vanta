@@ -51,6 +51,7 @@ type EditErrorCode =
   | "PERMISSION_DENIED"
   | "EDIT_FAILED";
 
+/** 通过精确文本匹配和版本冲突检测编辑工作区 UTF-8 文本文件。 */
 export class EditFileTool extends BaseTool<EditFileInput> {
   private readonly workspaceRoot: string;
   private readonly maxFileBytes: number;
@@ -100,6 +101,7 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     }
   };
 
+  /** 初始化文件、匹配文本、编辑结果、超时和 Git 元数据保护配置。 */
   constructor(options: EditFileToolOptions = {}) {
     super();
     this.workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
@@ -131,6 +133,10 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     });
   }
 
+  /**
+   * 读取一致性快照、定位精确匹配、生成替换结果，并复用 write_file 的原子写入和
+   * SHA-256 前置条件提交编辑，避免覆盖并发变更。
+   */
   async execute(input: EditFileInput, context: ToolExecutionContext = {}): Promise<ToolResult> {
     const validationError = this.validateInput(input);
     if (validationError) return validationError;
@@ -234,6 +240,7 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     }
   }
 
+  /** 安全读取目标文本文件，并返回内容、工作区相对路径和 SHA-256 一致性快照。 */
   private async readSnapshot(
     inputPath: string,
     signal: AbortSignal
@@ -301,6 +308,7 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     }
   }
 
+  /** 查找旧文本的所有非重叠精确匹配起始位置。 */
   private findMatches(content: string, oldText: string): number[] {
     const matches: number[] = [];
     let offset = 0;
@@ -313,6 +321,7 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     return matches;
   }
 
+  /** 按升序匹配位置一次性拼接替换结果，避免连续修改导致索引偏移。 */
   private replaceAtIndexes(
     content: string,
     oldText: string,
@@ -329,6 +338,7 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     return parts.join("");
   }
 
+  /** 将一个字符偏移范围转换为便于调用方理解的起止行号。 */
   private matchRange(content: string, index: number, oldText: string): MatchRange {
     const startLine = this.lineNumberAt(content, index);
     return {
@@ -337,10 +347,12 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     };
   }
 
+  /** 计算指定字符偏移所在的 1 基行号。 */
   private lineNumberAt(content: string, index: number): number {
     return this.countNewlines(content.slice(0, index)) + 1;
   }
 
+  /** 统计字符串中的换行符数量。 */
   private countNewlines(value: string): number {
     let count = 0;
     for (const character of value) {
@@ -349,6 +361,7 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     return count;
   }
 
+  /** 通过空字节、严格 UTF-8 解码和控制字符比例判断内容是否为二进制。 */
   private isBinary(bytes: Buffer): boolean {
     if (bytes.includes(0)) return true;
     try {
@@ -365,6 +378,7 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     return controlBytes / bytes.length > 0.1;
   }
 
+  /** 对 edit_file 的字段白名单、文本参数、替换标记和摘要格式进行运行时校验。 */
   private validateInput(input: EditFileInput): ToolResult | undefined {
     if (!input || typeof input !== "object") {
       return this.failure("INVALID_INPUT", "Input must be an object.");
@@ -406,6 +420,7 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     return undefined;
   }
 
+  /** 将底层 write_file 失败转换为 edit_file 对应的业务错误码。 */
   private mapWriteFailure(result: ToolResult): ToolResult {
     if (result.error?.code === "WRITE_CONFLICT") {
       return this.failure("EDIT_CONFLICT", "The file changed before the edit could be committed.");
@@ -437,16 +452,19 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     return this.failure("EDIT_FAILED", "The edit could not be committed.", result.error?.retryable);
   }
 
+  /** 判断相对路径是否经过受保护的 .git 元数据目录，比较时忽略大小写。 */
   private hasGitMetadataSegment(relativePath: string): boolean {
     return relativePath.split(path.sep).some(segment => segment.toLowerCase() === ".git");
   }
 
+  /** 判断目标路径规范化后是否仍位于工作区根目录内。 */
   private isWithinRoot(root: string, target: string): boolean {
     const relative = path.relative(root, target);
     return relative === ""
       || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
   }
 
+  /** 在编辑操作已取消时立即抛出 AbortError。 */
   private throwIfAborted(signal: AbortSignal): void {
     if (signal.aborted) {
       const error = new Error("The edit was aborted.");
@@ -455,10 +473,12 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     }
   }
 
+  /** 创建携带 edit_file 业务错误码的内部异常。 */
   private codedError(code: EditErrorCode, message: string): Error {
     return Object.assign(new Error(message), { code });
   }
 
+  /** 构造带稳定错误码和重试标识的编辑失败结果。 */
   private failure(code: EditErrorCode, message: string, retryable = false): ToolResult {
     return {
       success: false,
@@ -467,6 +487,7 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     };
   }
 
+  /** 将内部业务异常和底层文件系统异常映射为 edit_file 的稳定错误。 */
   private mapError(error: unknown): ToolResult {
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
     if (code && [

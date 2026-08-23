@@ -57,6 +57,7 @@ const MAX_RESULTS = 1_000;
 const DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
 const PREVIEW_BYTES = 1_024;
 
+/** 使用 ripgrep 在工作区内执行受约束的内容搜索。 */
 export class GrepTool extends BaseTool<GrepInput> {
   private readonly workspaceRoot: string;
   private readonly timeoutMs: number;
@@ -108,6 +109,7 @@ export class GrepTool extends BaseTool<GrepInput> {
     }
   };
 
+  /** 初始化工作区路径、ripgrep 可执行文件位置以及各项资源上限。 */
   constructor(options: GrepToolOptions = {}) {
     super();
     this.workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
@@ -135,6 +137,7 @@ export class GrepTool extends BaseTool<GrepInput> {
     }
   }
 
+  /** 校验输入、建立取消与超时作用域，并在安全解析搜索起点后执行搜索。 */
   async execute(input: GrepInput, context: ToolExecutionContext = {}): Promise<ToolResult> {
     const validationError = this.validateInput(input);
     if (validationError) return validationError;
@@ -157,6 +160,10 @@ export class GrepTool extends BaseTool<GrepInput> {
     }
   }
 
+  /**
+   * 通过参数数组启动 ripgrep、解析 JSON 事件流，并在结果数或输出字节达到上限时
+   * 终止子进程，最终返回稳定的匹配行和统计信息。
+   */
   private async runRipgrep(
     input: GrepInput,
     workspaceRoot: string,
@@ -193,6 +200,7 @@ export class GrepTool extends BaseTool<GrepInput> {
     let stderr = "";
     let spawnError: NodeJS.ErrnoException | undefined;
 
+    /** 标记结果被截断并停止仍在运行的 ripgrep 子进程。 */
     const stopForLimit = () => {
       truncated = true;
       child.kill("SIGTERM");
@@ -232,6 +240,7 @@ export class GrepTool extends BaseTool<GrepInput> {
     child.stderr.on("data", chunk => {
       if (stderr.length < 8_192) stderr += String(chunk).slice(0, 8_192 - stderr.length);
     });
+    /** 将工具取消信号传递给 ripgrep 子进程。 */
     const cancelChild = () => child.kill("SIGTERM");
     scope.signal.addEventListener("abort", cancelChild, { once: true });
 
@@ -275,6 +284,7 @@ export class GrepTool extends BaseTool<GrepInput> {
     };
   }
 
+  /** 对 grep 的运行时输入执行白名单字段、类型、长度和数量上限校验。 */
   private validateInput(input: GrepInput): ToolResult | undefined {
     if (!isPlainObject(input) || !hasOnlyKeys(input, [
       "pattern", "path", "literal", "case_sensitive", "include_hidden", "include_ignored",

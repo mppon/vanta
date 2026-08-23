@@ -41,6 +41,7 @@ interface ListedEntry {
 const DEFAULT_MAX_ENTRIES = 200;
 const MAX_ENTRIES = 2_000;
 
+/** 列出工作区目录的直接子项及其基础文件系统元数据。 */
 export class LsTool extends BaseTool<LsInput> {
   private readonly workspaceRoot: string;
   private readonly timeoutMs: number;
@@ -68,6 +69,7 @@ export class LsTool extends BaseTool<LsInput> {
     }
   };
 
+  /** 初始化工作区、超时、最大条目数和最大输出字节数配置。 */
   constructor(options: LsToolOptions = {}) {
     super();
     this.workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
@@ -90,6 +92,7 @@ export class LsTool extends BaseTool<LsInput> {
     }
   }
 
+  /** 校验输入并在安全解析目录后执行单层列表操作。 */
   async execute(input: LsInput, context: ToolExecutionContext = {}): Promise<ToolResult> {
     const validationError = this.validateInput(input);
     if (validationError) return validationError;
@@ -119,6 +122,10 @@ export class LsTool extends BaseTool<LsInput> {
     }
   }
 
+  /**
+   * 流式读取目录项，通过 lstat 获取不跟随链接的元数据，隐藏受保护条目，
+   * 排序后在条目数和输出字节预算内生成列表结果。
+   */
   private async listDirectory(
     input: LsInput,
     workspaceRoot: string,
@@ -222,6 +229,7 @@ export class LsTool extends BaseTool<LsInput> {
     };
   }
 
+  /** 对 ls 的字段白名单、路径、隐藏文件开关和最大条目数执行运行时校验。 */
   private validateInput(input: LsInput): ToolResult | undefined {
     if (!isPlainObject(input) || !hasOnlyKeys(input, ["path", "include_hidden", "max_entries"])) {
       return failure("INVALID_INPUT", "Input must be an object with supported properties only.");

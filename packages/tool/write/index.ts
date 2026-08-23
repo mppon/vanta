@@ -46,6 +46,7 @@ type WriteErrorCode =
   | "PERMISSION_DENIED"
   | "WRITE_FAILED";
 
+/** 以并发冲突检测和原子提交方式写入工作区文本文件。 */
 export class WriteFileTool extends BaseTool<WriteFileInput> {
   private readonly workspaceRoot: string;
   private readonly maxContentBytes: number;
@@ -88,6 +89,7 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     }
   };
 
+  /** 初始化工作区、内容大小、已有文件检查、超时和 Git 元数据保护配置。 */
   constructor(options: WriteFileToolOptions = {}) {
     super();
     this.workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
@@ -109,6 +111,9 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     }
   }
 
+  /**
+   * 校验输入和路径边界，解析真实父目录，并对同一路径串行化后执行原子写入。
+   */
   async execute(input: WriteFileInput, context: ToolExecutionContext = {}): Promise<ToolResult> {
     const validationError = this.validateInput(input);
     if (validationError) return validationError;
@@ -191,6 +196,10 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     }
   }
 
+  /**
+   * 检查已有文件和预期摘要，将内容写入同目录临时文件并同步到磁盘，
+   * 最后通过 rename 或 link 原子提交，同时清理未提交的临时文件。
+   */
   private async commitWrite(options: {
     targetPath: string;
     relativePath: string;
@@ -283,6 +292,7 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     }
   }
 
+  /** 安全读取已有目标文件的状态和 SHA-256 快照；文件不存在时返回 undefined。 */
   private async inspectExisting(
     targetPath: string,
     signal: AbortSignal
@@ -327,6 +337,7 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     }
   }
 
+  /** 再次读取目标并比较设备、inode、大小、修改时间和摘要，检测提交前并发修改。 */
   private async matchesSnapshot(
     targetPath: string,
     expected: ExistingFile,
@@ -346,6 +357,7 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     }
   }
 
+  /** 尝试同步父目录元数据以增强断电后的持久性，并返回是否同步成功。 */
   private async syncDirectory(directory: string): Promise<boolean> {
     let handle: FileHandle | undefined;
     try {
@@ -359,6 +371,7 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     }
   }
 
+  /** 按目标路径建立进程内异步锁，确保同一路径的写入按顺序执行。 */
   private async withPathLock<T>(
     key: string,
     signal: AbortSignal,
@@ -384,6 +397,7 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     }
   }
 
+  /** 等待前一个同路径操作完成，并允许调用方通过 AbortSignal 取消等待。 */
   private async waitFor(promise: Promise<void>, signal: AbortSignal): Promise<void> {
     if (signal.aborted) this.throwIfAborted(signal);
     await new Promise<void>((resolve, reject) => {
@@ -396,6 +410,7 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     });
   }
 
+  /** 对 write_file 的字段白名单、路径、内容、覆盖标记和摘要格式进行运行时校验。 */
   private validateInput(input: WriteFileInput): ToolResult | undefined {
     if (!input || typeof input !== "object") {
       return this.failure("INVALID_INPUT", "Input must be an object.");
@@ -428,34 +443,41 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     return undefined;
   }
 
+  /** 判断路径是否经过受保护的 .git 元数据目录，比较时忽略大小写。 */
   private hasGitMetadataSegment(relativePath: string): boolean {
     return relativePath.split(path.sep).some(segment => segment.toLowerCase() === ".git");
   }
 
+  /** 判断目标路径规范化后是否仍位于工作区根目录内。 */
   private isWithinRoot(root: string, target: string): boolean {
     const relative = path.relative(root, target);
     return relative === ""
       || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
   }
 
+  /** 计算文本或二进制内容的 SHA-256 十六进制摘要。 */
   private sha256(content: string | Buffer): string {
     return createHash("sha256").update(content).digest("hex");
   }
 
+  /** 在写入操作已取消时立即抛出 AbortError。 */
   private throwIfAborted(signal: AbortSignal): void {
     if (signal.aborted) throw this.abortError();
   }
 
+  /** 创建 write_file 内部统一使用的 AbortError。 */
   private abortError(): Error {
     const error = new Error("The write was aborted.");
     error.name = "AbortError";
     return error;
   }
 
+  /** 创建携带业务错误码的内部异常，供统一错误映射使用。 */
   private codedError(code: WriteErrorCode, message: string): Error {
     return Object.assign(new Error(message), { code });
   }
 
+  /** 构造写入成功结果，统一包含路径、字节数、摘要和提交元数据。 */
   private success(
     relativePath: string,
     bytes: number,
@@ -472,6 +494,7 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     };
   }
 
+  /** 构造带稳定错误码和重试标识的写入失败结果。 */
   private failure(code: WriteErrorCode, message: string, retryable = false): ToolResult {
     return {
       success: false,
@@ -480,6 +503,7 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     };
   }
 
+  /** 将内部业务异常和底层文件系统异常映射为 write_file 的稳定错误。 */
   private mapError(error: unknown): ToolResult {
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
     if (code && [

@@ -45,6 +45,7 @@ export interface SearchToolOptions {
   maxOutputBytes?: number;
 }
 
+/** 校验搜索类工具共用的超时和最大输出字节数配置。 */
 export function validateCommonOptions(options: Required<SearchToolOptions>): void {
   if (
     !Number.isInteger(options.timeoutMs)
@@ -56,6 +57,7 @@ export function validateCommonOptions(options: Required<SearchToolOptions>): voi
   }
 }
 
+/** 构造具有稳定错误码、用户提示和重试标识的失败结果。 */
 export function failure(
   code: SearchErrorCode,
   message: string,
@@ -68,6 +70,7 @@ export function failure(
   };
 }
 
+/** 将内部异常和常见文件系统错误转换为不会泄露宿主机路径的工具结果。 */
 export function mapSearchError(error: unknown): ToolResult {
   if (error instanceof SearchToolError) {
     return failure(error.code, error.message, error.retryable);
@@ -82,15 +85,18 @@ export function mapSearchError(error: unknown): ToolResult {
   return failure("SEARCH_FAILED", "The search operation failed unexpectedly.", true);
 }
 
+/** 判断输入是否为可安全读取属性的普通对象。 */
 export function isPlainObject(input: unknown): input is Record<string, unknown> {
   return typeof input === "object" && input !== null && !Array.isArray(input);
 }
 
+/** 检查输入对象是否只包含工具声明支持的字段。 */
 export function hasOnlyKeys(input: Record<string, unknown>, allowed: readonly string[]): boolean {
   const allowedKeys = new Set(allowed);
   return Object.keys(input).every(key => allowedKeys.has(key));
 }
 
+/** 校验工作区路径的类型、长度以及是否包含空字节。 */
 export function validPath(value: unknown): value is string {
   return typeof value === "string"
     && value.length > 0
@@ -98,16 +104,22 @@ export function validPath(value: unknown): value is string {
     && !value.includes("\0");
 }
 
+/** 判断目标路径在规范化后是否仍位于指定工作区根目录内。 */
 export function isWithinRoot(root: string, target: string): boolean {
   const relative = path.relative(root, target);
   return relative === ""
     || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
 }
 
+/** 判断相对路径中是否包含受保护的 .git 元数据目录。 */
 export function hasGitMetadataSegment(relativePath: string): boolean {
   return relativePath.split(path.sep).includes(".git");
 }
 
+/**
+ * 解析并校验搜索起点，阻止工作区逃逸、Git 元数据访问和符号链接路径，
+ * 同时确保目标类型符合调用方要求。
+ */
 export async function resolveSearchPath(
   configuredRoot: string,
   inputPath: string,
@@ -182,6 +194,7 @@ export interface OperationScope {
   dispose: () => void;
 }
 
+/** 合并调用方取消信号和内部超时，生成一次搜索操作使用的生命周期对象。 */
 export function createOperationScope(
   externalSignal: AbortSignal | undefined,
   timeoutMs: number
@@ -207,18 +220,21 @@ export function createOperationScope(
   };
 }
 
+/** 在操作已取消时立即抛出统一的可识别异常，避免继续扫描。 */
 export function throwIfAborted(signal: AbortSignal): void {
   if (signal.aborted) {
     throw new SearchToolError("SEARCH_CANCELLED", "The search operation was cancelled.", true);
   }
 }
 
+/** 根据取消来源返回 SEARCH_TIMEOUT 或 SEARCH_CANCELLED 结果。 */
 export function abortFailure(didTimeOut: boolean): ToolResult {
   return didTimeOut
     ? failure("SEARCH_TIMEOUT", "The search operation timed out.", true)
     : failure("SEARCH_CANCELLED", "The search operation was cancelled.", true);
 }
 
+/** 按 UTF-8 字节数安全截断字符串，避免切断多字节字符。 */
 export function truncateUtf8(value: string, maxBytes: number): string {
   if (maxBytes <= 0) return "";
   if (Buffer.byteLength(value, "utf8") <= maxBytes) return value;
@@ -228,6 +244,7 @@ export function truncateUtf8(value: string, maxBytes: number): string {
     .replace(/\uFFFD$/, "");
 }
 
+/** 在总字节预算内追加一行，并返回追加状态和最新字节数。 */
 export function appendBoundedLine(
   lines: string[],
   line: string,
@@ -243,10 +260,15 @@ export function appendBoundedLine(
   return { appended: true, bytes: currentBytes + separatorBytes + lineBytes };
 }
 
+/** 将平台相关的路径分隔符统一转换为正斜杠，稳定工具输出。 */
 export function toPosixPath(value: string): string {
   return value.split(path.sep).join("/");
 }
 
+/**
+ * 将只支持 *、** 和 ? 的 glob 编译为正则表达式；用户输入的其他字符均转义，
+ * 避免把任意正则语法带入 find 的匹配过程。
+ */
 export function compileSafeGlob(pattern: string, caseSensitive: boolean): RegExp {
   let expression = "";
   for (let index = 0; index < pattern.length; index += 1) {

@@ -41,6 +41,7 @@ type ReadErrorCode =
   | "READ_CANCELLED"
   | "READ_FAILED";
 
+/** 以分页和字节上限保护的方式读取工作区 UTF-8 文本文件。 */
 export class ReadFileTool extends BaseTool<ReadFileInput> {
   private readonly workspaceRoot: string;
   private readonly defaultLineLimit: number;
@@ -82,6 +83,7 @@ export class ReadFileTool extends BaseTool<ReadFileInput> {
     }
   };
 
+  /** 初始化工作区、行数、文件大小、输出大小和超时限制。 */
   constructor(options: ReadFileToolOptions = {}) {
     super();
     this.workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
@@ -107,6 +109,10 @@ export class ReadFileTool extends BaseTool<ReadFileInput> {
     }
   }
 
+  /**
+   * 校验并安全解析文件路径，检测文件类型与编码，然后按行流式读取指定范围，
+   * 返回可继续分页的游标及文件元数据。
+   */
   async execute(input: ReadFileInput, context: ToolExecutionContext = {}): Promise<ToolResult> {
     const validationError = this.validateInput(input);
     if (validationError) return validationError;
@@ -270,6 +276,7 @@ export class ReadFileTool extends BaseTool<ReadFileInput> {
     }
   }
 
+  /** 对 read_file 的字段白名单、路径、起始行和读取行数执行运行时校验。 */
   private validateInput(input: ReadFileInput): ToolResult | undefined {
     if (!input || typeof input !== "object") {
       return this.failure("INVALID_INPUT", "Input must be an object.");
@@ -304,12 +311,14 @@ export class ReadFileTool extends BaseTool<ReadFileInput> {
     return undefined;
   }
 
+  /** 判断目标路径规范化后是否仍位于工作区根目录内。 */
   private isWithinRoot(root: string, target: string): boolean {
     const relative = path.relative(root, target);
     return relative === ""
       || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
   }
 
+  /** 读取文件头部样本，通过空字节、UTF-8 解码和控制字符比例判断是否为二进制。 */
   private async isBinary(handle: FileHandle, size: number): Promise<boolean> {
     const sample = Buffer.alloc(Math.min(size, BINARY_SAMPLE_BYTES));
     if (sample.length === 0) return false;
@@ -331,6 +340,7 @@ export class ReadFileTool extends BaseTool<ReadFileInput> {
     return controlBytes / bytes.length > 0.1;
   }
 
+  /** 按 UTF-8 字节预算截断字符串，并避免在多字节字符中间产生替换字符。 */
   private truncateUtf8(value: string, maxBytes: number): string {
     if (Buffer.byteLength(value, "utf8") <= maxBytes) return value;
     return Buffer.from(value, "utf8")
@@ -339,6 +349,7 @@ export class ReadFileTool extends BaseTool<ReadFileInput> {
       .replace(/\uFFFD$/, "");
   }
 
+  /** 构造带稳定错误码和重试标识的读取失败结果。 */
   private failure(code: ReadErrorCode, message: string, retryable = false): ToolResult {
     return {
       success: false,
@@ -347,6 +358,7 @@ export class ReadFileTool extends BaseTool<ReadFileInput> {
     };
   }
 
+  /** 将底层文件系统异常映射为 read_file 对外暴露的稳定错误。 */
   private mapError(error: unknown): ToolResult {
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
     if (code === "ENOENT") {

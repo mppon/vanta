@@ -54,6 +54,7 @@ const DEFAULT_MAX_RESULTS = 200;
 const MAX_RESULTS = 2_000;
 const DEFAULT_MAX_SCANNED_ENTRIES = 20_000;
 
+/** 在不跟随符号链接的前提下递归查找工作区文件系统条目。 */
 export class FindTool extends BaseTool<FindInput> {
   private readonly workspaceRoot: string;
   private readonly timeoutMs: number;
@@ -100,6 +101,7 @@ export class FindTool extends BaseTool<FindInput> {
     }
   };
 
+  /** 初始化遍历深度、扫描条目数、结果数和输出字节数等资源限制。 */
   constructor(options: FindToolOptions = {}) {
     super();
     this.workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
@@ -131,6 +133,7 @@ export class FindTool extends BaseTool<FindInput> {
     }
   }
 
+  /** 校验输入、解析安全搜索根目录，并在统一的超时和取消作用域中执行遍历。 */
   async execute(input: FindInput, context: ToolExecutionContext = {}): Promise<ToolResult> {
     const validationError = this.validateInput(input);
     if (validationError) return validationError;
@@ -154,6 +157,10 @@ export class FindTool extends BaseTool<FindInput> {
     }
   }
 
+  /**
+   * 使用迭代式目录遍历执行 glob、子串或精确匹配；跳过受保护及默认忽略目录，
+   * 并按深度、扫描量、结果量和输出字节预算及时截断。
+   */
   private async walk(
     input: FindInput,
     workspaceRoot: string,
@@ -279,6 +286,7 @@ export class FindTool extends BaseTool<FindInput> {
     };
   }
 
+  /** 对 find 的字段白名单、匹配模式、过滤类型和所有数值边界进行运行时校验。 */
   private validateInput(input: FindInput): ToolResult | undefined {
     if (!isPlainObject(input) || !hasOnlyKeys(input, [
       "pattern", "path", "match", "type", "case_sensitive", "include_hidden",
