@@ -1,5 +1,6 @@
 import { BaseTool, type ToolExecutionContext, type ToolResult } from "./base"
 import { ReadFileTool } from './read'
+import { WriteFileTool } from './write'
 class ToolManage {
   private tools: Array<BaseTool>
   private activeExecutions = 0
@@ -104,5 +105,6 @@ class ToolManage {
 
 export {
   ToolManage,
-  ReadFileTool
+  ReadFileTool,
+  WriteFileTool
 }

@@ -1,13 +1,15 @@
 import { VantaAgent } from '../packages/agent'
-import { ToolManage, ReadFileTool } from '../packages/tool'
+import { ToolManage, ReadFileTool, WriteFileTool } from '../packages/tool'
 import process from 'node:process'
 import dotenv from 'dotenv'
 import { VantaUI } from '../packages/tui'
 dotenv.config();
 
 const read = new ReadFileTool()
+const write = new WriteFileTool()
 const tool_manage = new ToolManage([
-  read
+  read,
+  write
 ])
 
 const vanta = new VantaAgent({
