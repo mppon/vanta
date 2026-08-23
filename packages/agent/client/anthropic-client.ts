@@ -112,7 +112,8 @@ class AnthropicClient {
           content.push({
             type: 'tool_result',
             tool_use_id: res.tool_use_id,
-            content: res.content
+            content: res.content,
+            is_error: res.is_error
           })
         }
 

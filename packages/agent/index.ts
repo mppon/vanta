@@ -1,5 +1,5 @@
 import { ToolManage } from '../tool'
-import { type ToolDefinition, type ToolResult } from '../tool/base'
+import { type ToolDefinition, type ToolExecutionContext, type ToolResult } from '../tool/base'
 import { Client, type ClientOptions } from './client'
 import type { ContentYieldBlocks } from './client/anthropic-client'
 import { type AgentMessage, type MessageToolResult, type UserMessages } from './types'
@@ -27,7 +27,10 @@ class VantaAgent {
     }
   }
 
-  public async *run(message: AgentMessage): AsyncGenerator<ContentYieldBlocks> {
+  public async *run(
+    message: AgentMessage,
+    context: ToolExecutionContext = {}
+  ): AsyncGenerator<ContentYieldBlocks> {
     if (!this.client) return
     this.Messages.push(message)
     while (true) {
@@ -39,7 +42,7 @@ class VantaAgent {
         }
         if (event.type === 'tool_call') {
           haveToolCall = true
-          const caller = this.toolManage.execute(event.name, event.arguments)
+          const caller = this.toolManage.execute(event.name, event.arguments, context)
           tool_calls.set(event.id, caller)
         }
         if (event.type === 'message') {
@@ -57,12 +60,14 @@ class VantaAgent {
               if (res.status === 'fulfilled') {
                 content.push({
                   content: res.value.content,
-                  tool_use_id: keys[index]
+                  tool_use_id: keys[index],
+                  is_error: !res.value.success
                 })
               } else {
                 content.push({
-                  content: res.reason,
-                  tool_use_id: keys[index]
+                  content: 'TOOL_EXECUTION_FAILED: The tool failed unexpectedly.',
+                  tool_use_id: keys[index],
+                  is_error: true
                 })
               }
             })

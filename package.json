@@ -3,6 +3,9 @@
   "type": "module",
   "version": "0.0.1",
   "description": "vanta agent.",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "author": "Author Name <author.name@mail.com>",
   "license": "MIT",
   "homepage": "https://github.com/author/library#readme",
@@ -24,7 +27,7 @@
     "build": "tsdown",
     "start": "npx tsx src/index.ts",
     "dev": "tsdown --watch",
-    "test": "vitest",
+    "test": "tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
     "release": "bumpp",
     "prepublishOnly": "pnpm run build"

@@ -10,6 +10,7 @@ export interface SystemMessages {
 export interface MessageToolResult {
   tool_use_id: string
   content: any
+  is_error?: boolean
 }
 export interface ToolMessages {
   role: 'tool'
