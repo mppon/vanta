@@ -32,6 +32,7 @@ class VantaUI {
   }
 
   private async onSumit(text: string) {
+    if (!text.trim()) return
     const user_msg = this.agent.createUserMessages(text)
     this.msgboard.appendMessages(user_msg)
     let isNewMessage = true
