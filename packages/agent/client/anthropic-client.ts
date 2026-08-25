@@ -5,6 +5,7 @@ import type { AgentMessage } from '../types';
 
 export interface ContentYieldBlocks {
   type: 'text' | 'thinking'
+  partial: string
   content: string
 }
 
@@ -211,12 +212,14 @@ class AnthropicClient {
           yield {
             type: 'thinking',
             content: chunk.delta.thinking,
+            partial: Blocks[chunk.index].content
           }
         } else if (chunk.delta.type === 'text_delta') {
           Blocks[chunk.index].content += chunk.delta.text
           yield {
             type: 'text',
             content: chunk.delta.text,
+            partial: Blocks[chunk.index].content
           }
         }
         else if (chunk.delta.type === 'input_json_delta') {

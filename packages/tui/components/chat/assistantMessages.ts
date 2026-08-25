@@ -21,7 +21,7 @@ class AssistantMessages extends Container {
 
     const latest = this.blocks.at(-1)
     if (latest && latest.type === type) {
-      latest.content += text
+      latest.content = text
       latest.markdown.setText(latest.content)
       return
     }

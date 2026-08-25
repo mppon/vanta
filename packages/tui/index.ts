@@ -40,7 +40,7 @@ class VantaUI {
       if (msg.type === 'text' || msg.type === 'thinking') {
         this.msgboard.appendMessages({
           role: 'assistant',
-          content: msg.content,
+          content: msg.partial,
           contentType: msg.type,
           isNewMessage
         })
