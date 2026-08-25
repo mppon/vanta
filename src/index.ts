@@ -11,6 +11,7 @@ import {
 import process from 'node:process'
 import dotenv from 'dotenv'
 import { VantaUI } from '../packages/tui'
+import { buildSystemPrompt } from './prompt'
 dotenv.config();
 
 const read = new ReadFileTool()
@@ -28,12 +29,15 @@ const tool_manage = new ToolManage([
   ls
 ])
 
+const system_prompt = buildSystemPrompt()
+
 const vanta = new VantaAgent({
   provider: 'anthropic',
   apiKey: process.env.ANTHROPIC_API_KEY || '',
   baseURL: process.env.ANTHROPIC_BASE_URL || '',
   toolManage: tool_manage,
-  model: 'deepseek-v4-flash'
+  model: 'deepseek-v4-flash',
+  systemPrompt: system_prompt
 })
 
 const ui = new VantaUI(vanta)

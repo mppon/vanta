@@ -6,18 +6,25 @@ import { type AgentMessage, type MessageToolResult, type UserMessages } from './
 
 type VantAgentOptions = ClientOptions & {
   toolManage: ToolManage
+  systemPrompt?: string
 }
 
 class VantaAgent {
   private client: Client
-  private Messages: AgentMessage[]
+  private messages: AgentMessage[]
   private toolManage: ToolManage
   private tools: ToolDefinition[]
   constructor(options: VantAgentOptions) {
     this.client = new Client(options)
-    this.Messages = []
+    this.messages = []
     this.toolManage = options.toolManage
     this.tools = this.toolManage.getAllToolsDefinition()
+    if (options?.systemPrompt) {
+      this.messages.push({
+        role: 'system',
+        content: options?.systemPrompt
+      })
+    }
   }
 
   public createUserMessages(content: string): UserMessages {
@@ -32,11 +39,11 @@ class VantaAgent {
     context: ToolExecutionContext = {}
   ): AsyncGenerator<ContentYieldBlocks> {
     if (!this.client) return
-    this.Messages.push(message)
+    this.messages.push(message)
     while (true) {
       let haveToolCall = false
       const tool_calls = new Map<string, Promise<ToolResult>>()
-      for await (const event of this.client.sendMessages(this.Messages, this.tools)) {
+      for await (const event of this.client.sendMessages(this.messages, this.tools)) {
         if (event.type === 'text' || event.type === 'thinking') {
           yield event
         }
@@ -47,7 +54,7 @@ class VantaAgent {
         }
         if (event.type === 'message') {
           const { type, ...rest } = event
-          this.Messages.push({
+          this.messages.push({
             role: 'assistant',
             ...rest
           })
@@ -71,7 +78,7 @@ class VantaAgent {
                 })
               }
             })
-            this.Messages.push({
+            this.messages.push({
               role: 'tool',
               tool_results: content
             })
