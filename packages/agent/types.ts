@@ -1,3 +1,5 @@
+import type { ContentBlockParam } from '@anthropic-ai/sdk/resources'
+
 export interface UserMessages {
   role: 'user',
   content: string
@@ -19,16 +21,7 @@ export interface ToolMessages {
 
 export interface AssistantMessages {
   role: 'assistant'
-  content: string
-  thinking?: {
-    content: string
-    signature: string
-  }
-  tool_calls?: Array<{
-    name: string
-    id: string
-    arguments: Object
-  }>
+  content_blocks: ContentBlockParam[]
 }
 
 export type AgentMessage = UserMessages | SystemMessages | ToolMessages | AssistantMessages

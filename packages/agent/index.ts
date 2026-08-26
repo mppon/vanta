@@ -53,10 +53,9 @@ class VantaAgent {
           tool_calls.set(event.id, caller)
         }
         if (event.type === 'message') {
-          const { type, ...rest } = event
           this.messages.push({
             role: 'assistant',
-            ...rest
+            content_blocks: event.content_blocks
           })
 
           if (tool_calls.size > 0) {

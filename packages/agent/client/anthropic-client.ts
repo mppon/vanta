@@ -18,16 +18,7 @@ interface ToolCallYieldBlocks {
 
 interface MessageYieldBlocks {
   type: 'message'
-  content: string
-  thinking: {
-    content: string
-    signature: string
-  }
-  tool_calls: Array<{
-    id: string
-    name: string
-    arguments: any
-  }>
+  content_blocks: ContentBlockParam[]
 }
 
 export type YieldBlocks = ContentYieldBlocks | ToolCallYieldBlocks | MessageYieldBlocks
@@ -77,33 +68,9 @@ class AnthropicClient {
         continue
       }
       if (msg.role === 'assistant') {
-        const content: ContentBlockParam[] = []
-        if (msg.content) {
-          content.push({
-            type: 'text',
-            text: msg.content
-          })
-        }
-        if (msg.thinking) {
-          content.push({
-            type: 'thinking',
-            thinking: msg.thinking.content,
-            signature: msg.thinking.signature
-          })
-        }
-        if (msg.tool_calls && msg.tool_calls.length > 0) {
-          for (const tool of msg.tool_calls) {
-            content.push({
-              type: 'tool_use',
-              id: tool.id,
-              name: tool.name,
-              input: tool.arguments
-            })
-          }
-        }
         api_messages.push({
           role: 'assistant',
-          content
+          content: msg.content_blocks
         })
         continue
       }
@@ -144,49 +111,54 @@ class AnthropicClient {
     else if (type === 'text') {
       Blocks[chunk.index] = {
         type: type,
-        content: '',
+        content: chunk.content_block.text,
       }
     } else if (type === 'thinking') {
       Blocks[chunk.index] = {
         type: type,
-        content: '',
-        signature: ''
+        content: chunk.content_block.thinking,
+        signature: chunk.content_block.signature
+      }
+    } else if (type === 'redacted_thinking') {
+      Blocks[chunk.index] = {
+        type,
+        data: chunk.content_block.data
       }
     }
   }
 
   private packageBlocks(Blocks: any[]) {
-    let content = ''
-    let thinking = {
-      content: '',
-      signature: ''
-    }
-    let tool_calls: Array<{
-      name: string
-      id: string
-      arguments: any
-    }> = []
+    const content_blocks: ContentBlockParam[] = []
     for (const block of Blocks) {
       if (block.type === 'text') {
-        content += block.content
+        content_blocks.push({
+          type: 'text',
+          text: block.content
+        })
       }
       if (block.type === 'thinking') {
-        thinking.content += block.content
-        thinking.signature = block.signature
+        content_blocks.push({
+          type: 'thinking',
+          thinking: block.content,
+          signature: block.signature
+        })
+      }
+      if (block.type === 'redacted_thinking') {
+        content_blocks.push({
+          type: 'redacted_thinking',
+          data: block.data
+        })
       }
       if (block.type === 'tool_use') {
-        tool_calls.push({
+        content_blocks.push({
+          type: 'tool_use',
           name: block.name,
-          arguments: JSON.parse(block.content),
+          input: JSON.parse(block.content),
           id: block.id
         })
       }
     }
-    return {
-      content,
-      thinking,
-      tool_calls
-    }
+    return content_blocks
   }
 
   public async *sendMessage(messages: AgentMessage[], tools?: Array<Tool>): AsyncGenerator<YieldBlocks> {
@@ -244,10 +216,9 @@ class AnthropicClient {
 
       if (chunk.type === 'message_stop') {
         // handle messages
-        const pkg = this.packageBlocks(Blocks)
         yield {
           type: 'message',
-          ...pkg
+          content_blocks: this.packageBlocks(Blocks)
         }
       }
     }
