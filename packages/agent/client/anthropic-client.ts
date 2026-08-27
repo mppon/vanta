@@ -16,9 +16,11 @@ export interface ContentYieldBlocks {
 
 interface ToolCallYieldBlocks {
   type: 'tool_call'
-  id: string
-  name: string
-  arguments: any
+  tools: Array<{
+    id: string
+    name: string
+    arguments: any
+  }>
 }
 
 interface MessageYieldBlocks {
@@ -139,7 +141,8 @@ class AnthropicClient {
       system
     });
 
-    const Blocks: ContentBlockParam[] = []
+    const blocks: ContentBlockParam[] = []
+    const toolCalls: ToolCallYieldBlocks['tools'] = []
     for await (const chunk of stream) {
       // appendFileSync("./stream.log", JSON.stringify(chunk) + "\n");
 
@@ -150,11 +153,11 @@ class AnthropicClient {
       }
 
       if (chunk.type === 'content_block_start') {
-        this.initializeBlocks(chunk, Blocks)
+        this.initializeBlocks(chunk, blocks)
       }
 
       if (chunk.type === 'content_block_delta') {
-        const block = Blocks[chunk.index]
+        const block = blocks[chunk.index]
         if (chunk.delta.type === 'thinking_delta') {
           if (block?.type !== 'thinking') continue
           block.thinking += chunk.delta.thinking
@@ -182,15 +185,21 @@ class AnthropicClient {
 
       if (chunk.type === 'content_block_stop') {
         // handle tool_use 
-        const block = Blocks[chunk.index]
+        const block = blocks[chunk.index]
         if (block?.type === 'tool_use') {
           block.input = parseStreamingJson(block.input as string)
-          yield {
-            type: 'tool_call',
+          toolCalls.push({
             name: block.name,
             id: block.id,
             arguments: block.input
-          }
+          })
+        }
+      }
+
+      if (chunk.type === 'message_delta' && chunk.delta.stop_reason === 'tool_use') {
+        yield {
+          type: 'tool_call',
+          tools: toolCalls
         }
       }
 
@@ -198,7 +207,7 @@ class AnthropicClient {
         // handle messages
         yield {
           type: 'message_stop',
-          content_blocks: Blocks
+          content_blocks: blocks
         }
       }
     }

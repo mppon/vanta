@@ -42,7 +42,7 @@ class VantaAgent {
     this.messages.push(message)
     while (true) {
       let haveToolCall = false
-      const tool_calls = new Map<string, Promise<ToolResult>>()
+      const tool_calls = new Map<string, ToolResult>()
       for await (const event of this.client.sendMessages(this.messages, this.tools)) {
         if (event.type === 'message_start') {
           yield event
@@ -52,8 +52,10 @@ class VantaAgent {
         }
         if (event.type === 'tool_call') {
           haveToolCall = true
-          const caller = this.toolManage.execute(event.name, event.arguments, context)
-          tool_calls.set(event.id, caller)
+          for (const tool of event.tools) {
+            const caller = await this.toolManage.execute(tool.name, tool.arguments, context)
+            tool_calls.set(tool.id, caller)
+          }
         }
         if (event.type === 'message_stop') {
           this.messages.push({
@@ -62,23 +64,15 @@ class VantaAgent {
           })
 
           if (tool_calls.size > 0) {
-            const results = await Promise.allSettled(Array.from(tool_calls.values()))
+            const results = Array.from(tool_calls.values())
             const keys = Array.from(tool_calls.keys())
             const content: Array<MessageToolResult> = []
             results.map((res, index) => {
-              if (res.status === 'fulfilled') {
-                content.push({
-                  content: res.value.content,
-                  tool_use_id: keys[index],
-                  is_error: !res.value.success
-                })
-              } else {
-                content.push({
-                  content: 'TOOL_EXECUTION_FAILED: The tool failed unexpectedly.',
-                  tool_use_id: keys[index],
-                  is_error: true
-                })
-              }
+              content.push({
+                content: res.content,
+                tool_use_id: keys[index],
+                is_error: !res.success
+              })
             })
             this.messages.push({
               role: 'tool',

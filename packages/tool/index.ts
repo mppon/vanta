@@ -44,7 +44,10 @@ class ToolManage {
         durationMs: performance.now() - startedAt,
         success: false
       })
-      throw error
+      return {
+        success: false,
+        content: error instanceof Error ? error.message : String(error),
+      }
     } finally {
       release()
     }
