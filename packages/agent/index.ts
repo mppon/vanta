@@ -1,5 +1,5 @@
 import { ToolManage } from '../tool'
-import { type ToolDefinition, type ToolExecutionContext, type ToolResult } from '../tool/base'
+import { type ToolDefinition, type ToolExecutionContext } from '../tool/base'
 import { Client, type ClientOptions } from './client'
 import type { ContentYieldBlocks, MessageFlagBlocks } from './client/anthropic-client'
 import { type AgentMessage, type MessageToolResult, type UserMessages } from './types'
@@ -41,8 +41,7 @@ class VantaAgent {
     if (!this.client) return
     this.messages.push(message)
     while (true) {
-      let haveToolCall = false
-      const tool_calls = new Map<string, ToolResult>()
+      const toolCalls = []
       for await (const event of this.client.sendMessages(this.messages, this.tools)) {
         if (event.type === 'message_start') {
           yield event
@@ -51,11 +50,7 @@ class VantaAgent {
           yield event
         }
         if (event.type === 'tool_call' && event.tools.length > 0) {
-          haveToolCall = true
-          for (const tool of event.tools) {
-            const caller = await this.toolManage.execute(tool.name, tool.arguments, context)
-            tool_calls.set(tool.id, caller)
-          }
+          toolCalls.push(...event.tools)
         }
         if (event.type === 'message_stop') {
           this.messages.push({
@@ -63,17 +58,16 @@ class VantaAgent {
             content_blocks: event.content_blocks
           })
 
-          if (tool_calls.size > 0) {
-            const results = Array.from(tool_calls.values())
-            const keys = Array.from(tool_calls.keys())
+          if (toolCalls.length > 0) {
             const content: Array<MessageToolResult> = []
-            results.map((res, index) => {
+            for (const tool of toolCalls) {
+              const caller = await this.toolManage.execute(tool.name, tool.arguments, context)
               content.push({
-                content: res.content,
-                tool_use_id: keys[index],
-                is_error: !res.success
+                content: caller.content,
+                tool_use_id: tool.id,
+                is_error: !caller.success
               })
-            })
+            }
             this.messages.push({
               role: 'tool',
               tool_results: content
@@ -82,7 +76,7 @@ class VantaAgent {
         }
       }
 
-      if (!haveToolCall) {
+      if (toolCalls.length === 0) {
         break
       }
     }
