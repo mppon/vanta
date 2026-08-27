@@ -50,7 +50,7 @@ class VantaAgent {
         if (event.type === 'text' || event.type === 'thinking') {
           yield event
         }
-        if (event.type === 'tool_call') {
+        if (event.type === 'tool_call' && event.tools.length > 0) {
           haveToolCall = true
           for (const tool of event.tools) {
             const caller = await this.toolManage.execute(tool.name, tool.arguments, context)
