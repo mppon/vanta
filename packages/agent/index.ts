@@ -1,7 +1,7 @@
 import { ToolManage } from '../tool'
 import { type ToolDefinition, type ToolExecutionContext, type ToolResult } from '../tool/base'
 import { Client, type ClientOptions } from './client'
-import type { ContentYieldBlocks } from './client/anthropic-client'
+import type { ContentYieldBlocks, MessageFlagBlocks } from './client/anthropic-client'
 import { type AgentMessage, type MessageToolResult, type UserMessages } from './types'
 
 type VantAgentOptions = ClientOptions & {
@@ -37,13 +37,16 @@ class VantaAgent {
   public async *run(
     message: AgentMessage,
     context: ToolExecutionContext = {}
-  ): AsyncGenerator<ContentYieldBlocks> {
+  ): AsyncGenerator<ContentYieldBlocks | MessageFlagBlocks> {
     if (!this.client) return
     this.messages.push(message)
     while (true) {
       let haveToolCall = false
       const tool_calls = new Map<string, Promise<ToolResult>>()
       for await (const event of this.client.sendMessages(this.messages, this.tools)) {
+        if (event.type === 'message_start') {
+          yield event
+        }
         if (event.type === 'text' || event.type === 'thinking') {
           yield event
         }
@@ -52,7 +55,7 @@ class VantaAgent {
           const caller = this.toolManage.execute(event.name, event.arguments, context)
           tool_calls.set(event.id, caller)
         }
-        if (event.type === 'message') {
+        if (event.type === 'message_stop') {
           this.messages.push({
             role: 'assistant',
             content_blocks: event.content_blocks

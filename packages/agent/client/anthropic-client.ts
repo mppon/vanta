@@ -2,6 +2,10 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { ContentBlockParam, MessageParam, Tool, ToolResultBlockParam } from '@anthropic-ai/sdk/resources';
 import type { AgentMessage } from '../types';
+// import { appendFileSync } from "fs";
+export interface MessageFlagBlocks {
+  type: 'message_start'
+}
 
 export interface ContentYieldBlocks {
   type: 'text' | 'thinking'
@@ -17,11 +21,11 @@ interface ToolCallYieldBlocks {
 }
 
 interface MessageYieldBlocks {
-  type: 'message'
+  type: 'message_stop'
   content_blocks: ContentBlockParam[]
 }
 
-export type YieldBlocks = ContentYieldBlocks | ToolCallYieldBlocks | MessageYieldBlocks
+export type YieldBlocks = ContentYieldBlocks | ToolCallYieldBlocks | MessageYieldBlocks | MessageFlagBlocks
 
 interface AnthropicClientOptions {
   apiKey: string;
@@ -50,14 +54,13 @@ class AnthropicClient {
   }
 
   private formatMessagesToAnthropic(messages: AgentMessage[]): {
-    system: string
-    api_messages: MessageParam[]
+    system: string, api_messages: MessageParam[]
   } {
     let system = ''
     const api_messages: MessageParam[] = []
     for (const msg of messages) {
       if (msg.role === 'system') {
-        system = msg.content
+        system += msg.content
         continue
       }
       if (msg.role === 'user') {
@@ -91,74 +94,37 @@ class AnthropicClient {
         })
       }
     }
-    return {
-      system,
-      api_messages
-    }
+    return { system, api_messages }
   }
 
-  private initializeBlocks(chunk: Anthropic.Messages.RawMessageStreamEvent, Blocks: any[]) {
+  private initializeBlocks(chunk: Anthropic.Messages.RawMessageStreamEvent, Blocks: ContentBlockParam[]) {
     if (chunk.type !== 'content_block_start') return
     const type = chunk.content_block.type
     if (type === 'tool_use') {
       Blocks[chunk.index] = {
         type: 'tool_use',
-        content: '',
+        input: '',
         id: chunk.content_block.id,
         name: chunk.content_block.name
       }
     }
     else if (type === 'text') {
       Blocks[chunk.index] = {
-        type: type,
-        content: chunk.content_block.text,
+        type: 'text',
+        text: chunk.content_block.text,
       }
     } else if (type === 'thinking') {
       Blocks[chunk.index] = {
-        type: type,
-        content: chunk.content_block.thinking,
+        type: 'thinking',
+        thinking: chunk.content_block.thinking,
         signature: chunk.content_block.signature
       }
     } else if (type === 'redacted_thinking') {
       Blocks[chunk.index] = {
-        type,
+        type: 'redacted_thinking',
         data: chunk.content_block.data
       }
     }
-  }
-
-  private packageBlocks(Blocks: any[]) {
-    const content_blocks: ContentBlockParam[] = []
-    for (const block of Blocks) {
-      if (block.type === 'text') {
-        content_blocks.push({
-          type: 'text',
-          text: block.content
-        })
-      }
-      if (block.type === 'thinking') {
-        content_blocks.push({
-          type: 'thinking',
-          thinking: block.content,
-          signature: block.signature
-        })
-      }
-      if (block.type === 'redacted_thinking') {
-        content_blocks.push({
-          type: 'redacted_thinking',
-          data: block.data
-        })
-      }
-      if (block.type === 'tool_use') {
-        content_blocks.push({
-          type: 'tool_use',
-          name: block.name,
-          input: JSON.parse(block.content),
-          id: block.id
-        })
-      }
-    }
-    return content_blocks
   }
 
   public async *sendMessage(messages: AgentMessage[], tools?: Array<Tool>): AsyncGenerator<YieldBlocks> {
@@ -172,44 +138,57 @@ class AnthropicClient {
       system
     });
 
-    const Blocks: any[] = []
+    const Blocks: ContentBlockParam[] = []
     for await (const chunk of stream) {
+      // appendFileSync("./stream.log", JSON.stringify(chunk) + "\n");
+
+      if (chunk.type === 'message_start') {
+        yield {
+          type: 'message_start'
+        }
+      }
+
       if (chunk.type === 'content_block_start') {
         this.initializeBlocks(chunk, Blocks)
       }
 
       if (chunk.type === 'content_block_delta') {
+        const block = Blocks[chunk.index]
         if (chunk.delta.type === 'thinking_delta') {
-          Blocks[chunk.index].content += chunk.delta.thinking
+          if (block?.type !== 'thinking') continue
+          block.thinking += chunk.delta.thinking
           yield {
             type: 'thinking',
             content: chunk.delta.thinking,
-            partial: Blocks[chunk.index].content
+            partial: block.thinking
           }
         } else if (chunk.delta.type === 'text_delta') {
-          Blocks[chunk.index].content += chunk.delta.text
+          if (block?.type !== 'text') continue
+          block.text += chunk.delta.text
           yield {
             type: 'text',
             content: chunk.delta.text,
-            partial: Blocks[chunk.index].content
+            partial: block.text
           }
-        }
-        else if (chunk.delta.type === 'input_json_delta') {
-          Blocks[chunk.index].content += chunk.delta.partial_json
+        } else if (chunk.delta.type === 'input_json_delta') {
+          if (block?.type !== 'tool_use') continue
+          block.input += chunk.delta.partial_json
         } else if (chunk.delta.type === 'signature_delta') {
-          Blocks[chunk.index].signature = chunk.delta.signature
+          if (block?.type !== 'thinking') continue
+          block.signature = chunk.delta.signature
         }
       }
 
       if (chunk.type === 'content_block_stop') {
-        // handle tool_use
-        const index = chunk.index
-        if (Blocks[index].type === 'tool_use') {
+        // handle tool_use 
+        const block = Blocks[chunk.index]
+        if (block?.type === 'tool_use') {
+          block.input = JSON.parse(block.input as string)
           yield {
             type: 'tool_call',
-            name: Blocks[index].name,
-            id: Blocks[index].id,
-            arguments: JSON.parse(Blocks[index].content)
+            name: block.name,
+            id: block.id,
+            arguments: block.input
           }
         }
       }
@@ -217,8 +196,8 @@ class AnthropicClient {
       if (chunk.type === 'message_stop') {
         // handle messages
         yield {
-          type: 'message',
-          content_blocks: this.packageBlocks(Blocks)
+          type: 'message_stop',
+          content_blocks: Blocks
         }
       }
     }
