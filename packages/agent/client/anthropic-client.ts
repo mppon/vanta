@@ -2,6 +2,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { ContentBlockParam, MessageParam, Tool, ToolResultBlockParam } from '@anthropic-ai/sdk/resources';
 import type { AgentMessage } from '../types';
+import { parseStreamingJson } from '../utils/json-parse'
 // import { appendFileSync } from "fs";
 export interface MessageFlagBlocks {
   type: 'message_start'
@@ -183,7 +184,7 @@ class AnthropicClient {
         // handle tool_use 
         const block = Blocks[chunk.index]
         if (block?.type === 'tool_use') {
-          block.input = JSON.parse(block.input as string)
+          block.input = parseStreamingJson(block.input as string)
           yield {
             type: 'tool_call',
             name: block.name,
