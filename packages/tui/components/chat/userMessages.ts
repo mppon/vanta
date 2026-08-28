@@ -12,7 +12,7 @@ class UserMessages extends Container {
       getMarkdownTheme()
     )
     const box = new Box(
-      1, 1, (text) => text
+      0.5, 0.5, (text) => text
     )
     box.addChild(markdown)
     this.addChild(box)
