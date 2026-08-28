@@ -36,7 +36,7 @@ const vanta = new VantaAgent({
   apiKey: process.env.ANTHROPIC_API_KEY || '',
   baseURL: process.env.ANTHROPIC_BASE_URL || '',
   toolManage: tool_manage,
-  model: 'deepseek-v4-flash',
+  model: process.env.ANTHROPIC_MODEL || '',
   systemPrompt: system_prompt
 })
 

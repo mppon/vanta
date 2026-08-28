@@ -143,6 +143,9 @@ class AnthropicClient {
 
     const blocks: ContentBlockParam[] = []
     const toolCalls: ToolCallYieldBlocks['tools'] = []
+    const out = {
+      stop_reason: 'pending'
+    }
     for await (const chunk of stream) {
       // appendFileSync("./stream.log", JSON.stringify(chunk) + "\n");
 
