@@ -19,13 +19,17 @@ interface ToolCallYieldBlocks {
   tools: Array<{
     id: string
     name: string
-    arguments: any
+    arguments: unknown
   }>
 }
 
 interface MessageYieldBlocks {
   type: 'message_stop'
   content_blocks: ContentBlockParam[]
+  out: {
+    stop_reason: string
+    toolCalls: ToolCallYieldBlocks['tools']
+  }
 }
 
 export type YieldBlocks = ContentYieldBlocks | ToolCallYieldBlocks | MessageYieldBlocks | MessageFlagBlocks
@@ -142,13 +146,12 @@ class AnthropicClient {
     });
 
     const blocks: ContentBlockParam[] = []
-    const toolCalls: ToolCallYieldBlocks['tools'] = []
-    const out = {
-      stop_reason: 'pending'
+    const out: MessageYieldBlocks['out'] = {
+      stop_reason: 'pending',
+      toolCalls: []
     }
     for await (const chunk of stream) {
       // appendFileSync("./stream.log", JSON.stringify(chunk) + "\n");
-
       if (chunk.type === 'message_start') {
         yield {
           type: 'message_start'
@@ -191,7 +194,7 @@ class AnthropicClient {
         const block = blocks[chunk.index]
         if (block?.type === 'tool_use') {
           block.input = parseStreamingJson(block.input as string)
-          toolCalls.push({
+          out.toolCalls.push({
             name: block.name,
             id: block.id,
             arguments: block.input
@@ -199,18 +202,17 @@ class AnthropicClient {
         }
       }
 
-      if (chunk.type === 'message_delta' && chunk.delta.stop_reason === 'tool_use') {
-        yield {
-          type: 'tool_call',
-          tools: toolCalls
+      if (chunk.type === 'message_delta') {
+        if (chunk.delta.stop_reason) {
+          out.stop_reason = chunk.delta.stop_reason
         }
       }
 
       if (chunk.type === 'message_stop') {
-        // handle messages
         yield {
           type: 'message_stop',
-          content_blocks: blocks
+          content_blocks: blocks,
+          out
         }
       }
     }

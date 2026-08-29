@@ -1,13 +1,24 @@
 import { ToolManage } from '../tool'
 import { type ToolDefinition, type ToolExecutionContext } from '../tool/base'
 import { Client, type ClientOptions } from './client'
-import type { ContentYieldBlocks, MessageFlagBlocks } from './client/anthropic-client'
 import { type AgentMessage, type MessageToolResult, type UserMessages } from './types'
 
 type VantAgentOptions = ClientOptions & {
   toolManage: ToolManage
   systemPrompt?: string
 }
+
+interface AgentAssistantType {
+  type: 'text' | 'thinking',
+  content: string,
+  partial: string
+}
+
+interface AgentMsgStateType {
+  type: 'start'
+}
+
+type AgentMessageType = AgentAssistantType | AgentMsgStateType
 
 class VantaAgent {
   private client: Client
@@ -37,26 +48,29 @@ class VantaAgent {
   public async *run(
     message: AgentMessage,
     context: ToolExecutionContext = {}
-  ): AsyncGenerator<ContentYieldBlocks | MessageFlagBlocks> {
+  ): AsyncGenerator<AgentMessageType> {
     if (!this.client) return
     this.messages.push(message)
     while (true) {
       const toolCalls = []
       for await (const event of this.client.sendMessages(this.messages, this.tools)) {
         if (event.type === 'message_start') {
-          yield event
+          yield {
+            type: 'start'
+          }
         }
         if (event.type === 'text' || event.type === 'thinking') {
           yield event
-        }
-        if (event.type === 'tool_call' && event.tools.length > 0) {
-          toolCalls.push(...event.tools)
         }
         if (event.type === 'message_stop') {
           this.messages.push({
             role: 'assistant',
             content_blocks: event.content_blocks
           })
+
+          if (event.out.toolCalls.length > 0) {
+            toolCalls.push(...event.out.toolCalls)
+          }
 
           if (toolCalls.length > 0) {
             const content: Array<MessageToolResult> = []

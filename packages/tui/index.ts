@@ -26,7 +26,7 @@ class VantaUI {
     this.container = new Container();
     this.loaderContainer = new Container();
     this.msgboard = new MessagesBoard(this.tui)
-    this.editor = new EditorComponent(this.tui, (text) => this.onSumit(text))
+    this.editor = new EditorComponent(this.tui, (text) => this.onSubmit(text))
     this.container.addChild(this.msgboard)
     this.container.addChild(this.loaderContainer)
     this.container.addChild(this.editor)
@@ -38,7 +38,7 @@ class VantaUI {
     });
   }
 
-  private async onSumit(text: string) {
+  private async onSubmit(text: string) {
     if (!text.trim()) return
     const user_msg = this.agent.createUserMessages(text)
     this.msgboard.appendMessages(user_msg)
@@ -46,7 +46,7 @@ class VantaUI {
     let isNewMessage = true
     try {
       for await (const msg of this.agent.run(user_msg)) {
-        if (msg.type === 'message_start') {
+        if (msg.type === 'start') {
           isNewMessage = true
           this.showLoader('Running...')
         }
