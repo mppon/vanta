@@ -11,7 +11,7 @@ class EditorComponent extends Container {
     this.editor.focused = value
   }
 
-  constructor(tui: TuiMainScreen, onSumit: (text: string) => void) {
+  constructor(tui: TuiMainScreen, onSubmit: (text: string) => void) {
     super()
     const editorTheme: EditorTheme = {
       borderColor: (text) => chalk.gray(text),
@@ -25,7 +25,7 @@ class EditorComponent extends Container {
     };
     this.editor = new Editor(tui, editorTheme);
     this.editor.onSubmit = (text) => {
-      onSumit(text)
+      onSubmit(text)
       this.editor.setText('')
     }
     this.addChild(this.editor)

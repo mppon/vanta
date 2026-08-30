@@ -18,6 +18,7 @@ class VantaUI {
   private msgboard: MessagesBoard
   private editor: EditorComponent
   private loader?: CancellableLoader
+  private isNewMessage: boolean
 
   constructor(agent: VantaAgent) {
     this.agent = agent
@@ -36,44 +37,51 @@ class VantaUI {
         this.tui.stop();
       }
     });
+    this.isNewMessage = true
+    this.agent.subscribe({
+      onStart: this.onStart.bind(this),
+      onTexting: this.onTexting.bind(this),
+      onThinking: this.onThinking.bind(this)
+    })
   }
+
+  private onTexting(content: string) {
+    this.msgboard.appendMessages({
+      role: 'assistant',
+      content: content,
+      contentType: 'text',
+      isNewMessage: this.isNewMessage
+    })
+    this.isNewMessage = false
+    const message = 'Responding...'
+    this.loader?.setMessage(message)
+  }
+
+  private onThinking(content: string) {
+    this.msgboard.appendMessages({
+      role: 'assistant',
+      content: content,
+      contentType: 'thinking',
+      isNewMessage: this.isNewMessage
+    })
+    this.isNewMessage = false
+    const message = 'Thinking...'
+    this.loader?.setMessage(message)
+  }
+  private onStart() {
+    this.isNewMessage = true
+    this.showLoader('Running...')
+  }
+
 
   private async onSubmit(text: string) {
     if (!text.trim()) return
     const user_msg = this.agent.createUserMessages(text)
     this.msgboard.appendMessages(user_msg)
     this.editor.setDisabled(true)
-    let isNewMessage = true
-    try {
-      for await (const msg of this.agent.run(user_msg)) {
-        if (msg.type === 'start') {
-          isNewMessage = true
-          this.showLoader('Running...')
-        }
-        if (msg.type === 'text' || msg.type === 'thinking') {
-          this.msgboard.appendMessages({
-            role: 'assistant',
-            content: msg.partial,
-            contentType: msg.type,
-            isNewMessage
-          })
-          isNewMessage = false
-          const message = msg.type === 'text' ? 'Responding...' : 'Thinking...'
-          this.loader?.setMessage(message)
-        }
-      }
-    } catch (error) {
-      this.msgboard.appendMessages({
-        role: 'assistant',
-        content: `Error: ${error instanceof Error ? error.message : String(error)}`,
-        contentType: 'text',
-        isNewMessage: true
-      })
-    } finally {
-      this.hideLoader()
-      this.editor.setDisabled(false)
-      this.tui.requestRender()
-    }
+    await this.agent.run(user_msg)
+    this.hideLoader()
+    this.editor.setDisabled(false)
   }
 
   // 仅在模型消息开始后创建并挂载 Loader，避免空闲时占用界面布局。

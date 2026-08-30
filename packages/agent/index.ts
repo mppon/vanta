@@ -8,23 +8,18 @@ type VantAgentOptions = ClientOptions & {
   systemPrompt?: string
 }
 
-interface AgentAssistantType {
-  type: 'text' | 'thinking',
-  content: string,
-  partial: string
+interface AgentListener {
+  onStart: () => void
+  onTexting: (content: string) => void
+  onThinking: (content: string) => void
 }
-
-interface AgentMsgStateType {
-  type: 'start'
-}
-
-type AgentMessageType = AgentAssistantType | AgentMsgStateType
 
 class VantaAgent {
   private client: Client
   private messages: AgentMessage[]
   private toolManage: ToolManage
   private tools: ToolDefinition[]
+  private listener: AgentListener
   constructor(options: VantAgentOptions) {
     this.client = new Client(options)
     this.messages = []
@@ -36,6 +31,11 @@ class VantaAgent {
         content: options?.systemPrompt
       })
     }
+    this.listener = {
+      onStart: () => { },
+      onTexting: () => { },
+      onThinking: () => { }
+    }
   }
 
   public createUserMessages(content: string): UserMessages {
@@ -45,22 +45,24 @@ class VantaAgent {
     }
   }
 
-  public async *run(
-    message: AgentMessage,
-    context: ToolExecutionContext = {}
-  ): AsyncGenerator<AgentMessageType> {
+  public subscribe(listener: AgentListener) {
+    this.listener = listener
+  }
+
+  public async run(message: AgentMessage, context: ToolExecutionContext = {}) {
     if (!this.client) return
     this.messages.push(message)
     while (true) {
       const toolCalls = []
       for await (const event of this.client.sendMessages(this.messages, this.tools)) {
         if (event.type === 'message_start') {
-          yield {
-            type: 'start'
-          }
+          this.listener.onStart()
         }
-        if (event.type === 'text' || event.type === 'thinking') {
-          yield event
+        if (event.type === 'thinking') {
+          this.listener.onThinking(event.partial)
+        }
+        if (event.type === 'text') {
+          this.listener.onTexting(event.partial)
         }
         if (event.type === 'message_stop') {
           this.messages.push({
