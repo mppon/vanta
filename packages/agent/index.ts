@@ -19,7 +19,7 @@ class VantaAgent {
   private messages: AgentMessage[]
   private toolManage: ToolManage
   private tools: ToolDefinition[]
-  private listener: AgentListener
+  private listeners: AgentListener[]
   constructor(options: VantAgentOptions) {
     this.client = new Client(options)
     this.messages = []
@@ -31,11 +31,7 @@ class VantaAgent {
         content: options?.systemPrompt
       })
     }
-    this.listener = {
-      onStart: () => { },
-      onTexting: () => { },
-      onThinking: () => { }
-    }
+    this.listeners = []
   }
 
   public createUserMessages(content: string): UserMessages {
@@ -46,7 +42,10 @@ class VantaAgent {
   }
 
   public subscribe(listener: AgentListener) {
-    this.listener = listener
+    this.listeners.push(listener)
+    return () => {
+      this.listeners = this.listeners.filter(ler => ler !== listener)
+    }
   }
 
   public async run(message: AgentMessage, context: ToolExecutionContext = {}) {
@@ -56,13 +55,13 @@ class VantaAgent {
       const toolCalls = []
       for await (const event of this.client.sendMessages(this.messages, this.tools)) {
         if (event.type === 'message_start') {
-          this.listener.onStart()
+          this.listeners.forEach(listener => listener.onStart())
         }
         if (event.type === 'thinking') {
-          this.listener.onThinking(event.partial)
+          this.listeners.forEach(listener => listener.onThinking(event.partial))
         }
         if (event.type === 'text') {
-          this.listener.onTexting(event.partial)
+          this.listeners.forEach(listener => listener.onTexting(event.partial))
         }
         if (event.type === 'message_stop') {
           this.messages.push({

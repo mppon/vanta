@@ -151,7 +151,6 @@ class AnthropicClient {
       toolCalls: []
     }
     for await (const chunk of stream) {
-      // appendFileSync("./stream.log", JSON.stringify(chunk) + "\n");
       if (chunk.type === 'message_start') {
         yield {
           type: 'message_start'
