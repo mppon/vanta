@@ -2,7 +2,9 @@ import {
   Container,
   matchesKey,
   ProcessTerminal,
-  TuiMainScreen,
+  ScrollView,
+  TuiAltScreen,
+  VStack,
   CancellableLoader,
   Text
 } from "@earendil-works/pi-tui";
@@ -12,30 +14,46 @@ import { EditorComponent } from './components/chat/editorComponent'
 import chalk from "chalk";
 
 class VantaUI {
-  private tui: TuiMainScreen
-  private container: Container
+  private tui: TuiAltScreen
   private loaderContainer: Container
   private agent: VantaAgent
   private msgboard: MessagesBoard
   private editor: EditorComponent
   private loader?: CancellableLoader
+  private loaderMessage?: string
   private isNewMessage: boolean
   private stopText: Text
 
   constructor(agent: VantaAgent) {
     this.agent = agent
     const terminal = new ProcessTerminal();
-    this.tui = new TuiMainScreen(terminal);
-    this.container = new Container();
+    this.tui = new TuiAltScreen(terminal);
     this.loaderContainer = new Container();
     this.msgboard = new MessagesBoard(this.tui)
     this.editor = new EditorComponent(this.tui, (text) => this.onSubmit(text))
     this.stopText = new Text("", 1, 1, (text) => chalk.bgGray(text));
-    this.container.addChild(this.msgboard)
-    this.container.addChild(this.loaderContainer)
-    this.container.addChild(this.editor)
-    this.container.addChild(this.stopText)
-    this.tui.addChild(this.container)
+    const controls = new Container()
+    controls.addChild(this.loaderContainer)
+    controls.addChild(this.editor)
+    controls.addChild(this.stopText)
+    this.tui.setLayoutRoot(new VStack([
+      {
+        component: new ScrollView(this.msgboard, {
+          follow: 'end',
+          primary: true,
+          overscroll: 'chain'
+        }),
+        basis: 0,
+        grow: 1,
+        minSize: 1
+      },
+      {
+        component: controls,
+        basis: 'auto',
+        shrink: 1,
+        minSize: 1
+      }
+    ]))
     this.tui.addInputListener((data) => {
       if (matchesKey(data, 'ctrl+c')) {
         this.tui.stop();
@@ -58,8 +76,7 @@ class VantaUI {
       isNewMessage: this.isNewMessage
     })
     this.isNewMessage = false
-    const message = 'Responding...'
-    this.loader?.setMessage(message)
+    this.setLoaderMessage('Responding...')
   }
 
   private onThinking(content: string) {
@@ -70,8 +87,7 @@ class VantaUI {
       isNewMessage: this.isNewMessage
     })
     this.isNewMessage = false
-    const message = 'Thinking...'
-    this.loader?.setMessage(message)
+    this.setLoaderMessage('Thinking...')
   }
   private onStart() {
     this.stopText.setText(``)
@@ -109,7 +125,14 @@ class VantaUI {
       this.loader.setMessage(message)
       this.loader.start()
     }
+    this.loaderMessage = message
     this.tui.requestRender()
+  }
+
+  private setLoaderMessage(message: string) {
+    if (!this.loader || this.loaderMessage === message) return
+    this.loaderMessage = message
+    this.loader.setMessage(message)
   }
 
   // 请求结束后销毁并移除 Loader，确保动画和占用的布局同时消失。
@@ -118,12 +141,12 @@ class VantaUI {
     this.loader.dispose()
     this.loaderContainer.removeChild(this.loader)
     this.loader = undefined
+    this.loaderMessage = undefined
     this.tui.requestRender()
   }
 
 
   public run() {
-    console.clear()
     this.tui.setFocus(this.editor);
     this.tui.start();
   }

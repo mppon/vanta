@@ -1,4 +1,4 @@
-import { Container, TuiMainScreen } from "@earendil-works/pi-tui";
+import { Container, type TUI } from "@earendil-works/pi-tui";
 import { UserMessages } from "./userMessages";
 import { AssistantMessages } from './assistantMessages'
 interface MessagesType {
@@ -8,9 +8,9 @@ interface MessagesType {
   isNewMessage?: boolean
 }
 class MessagesBoard extends Container {
-  private tui: TuiMainScreen
+  private tui: TUI
   private currentMessage: AssistantMessages
-  constructor(tui: TuiMainScreen) {
+  constructor(tui: TUI) {
     super()
     this.tui = tui
     this.currentMessage = new AssistantMessages()

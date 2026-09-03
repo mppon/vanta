@@ -1,5 +1,5 @@
 import { Container, Editor, type EditorTheme } from "@earendil-works/pi-tui";
-import { type TuiMainScreen } from "@earendil-works/pi-tui";
+import { type TUI } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 
 class EditorComponent extends Container {
@@ -11,7 +11,7 @@ class EditorComponent extends Container {
     this.editor.focused = value
   }
 
-  constructor(tui: TuiMainScreen, onSubmit: (text: string) => void) {
+  constructor(tui: TUI, onSubmit: (text: string) => void) {
     super()
     const editorTheme: EditorTheme = {
       borderColor: (text) => chalk.gray(text),
