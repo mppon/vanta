@@ -3,7 +3,8 @@ import {
   matchesKey,
   ProcessTerminal,
   TuiMainScreen,
-  CancellableLoader
+  CancellableLoader,
+  Text
 } from "@earendil-works/pi-tui";
 import type { VantaAgent } from "../agent";
 import { MessagesBoard } from './components/chat/MessagesBoard'
@@ -19,6 +20,7 @@ class VantaUI {
   private editor: EditorComponent
   private loader?: CancellableLoader
   private isNewMessage: boolean
+  private stopText: Text
 
   constructor(agent: VantaAgent) {
     this.agent = agent
@@ -28,9 +30,11 @@ class VantaUI {
     this.loaderContainer = new Container();
     this.msgboard = new MessagesBoard(this.tui)
     this.editor = new EditorComponent(this.tui, (text) => this.onSubmit(text))
+    this.stopText = new Text("", 1, 1, (text) => chalk.bgGray(text));
     this.container.addChild(this.msgboard)
     this.container.addChild(this.loaderContainer)
     this.container.addChild(this.editor)
+    this.container.addChild(this.stopText)
     this.tui.addChild(this.container)
     this.tui.addInputListener((data) => {
       if (matchesKey(data, 'ctrl+c')) {
@@ -41,7 +45,8 @@ class VantaUI {
     this.agent.subscribe({
       onStart: this.onStart.bind(this),
       onTexting: this.onTexting.bind(this),
-      onThinking: this.onThinking.bind(this)
+      onThinking: this.onThinking.bind(this),
+      onStop: this.onStop.bind(this)
     })
   }
 
@@ -69,8 +74,14 @@ class VantaUI {
     this.loader?.setMessage(message)
   }
   private onStart() {
+    this.stopText.setText(``)
     this.isNewMessage = true
     this.showLoader('Running...')
+  }
+
+  private onStop(stopReason: string) {
+    this.stopText.setText(`Stop Reason: ${stopReason}`)
+    this.tui.requestRender()
   }
 
 

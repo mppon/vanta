@@ -3,7 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { ContentBlockParam, MessageParam, Tool, ToolResultBlockParam } from '@anthropic-ai/sdk/resources';
 import type { AgentMessage } from '../types';
 import { parseStreamingJson } from '../utils/json-parse'
-// import { appendFileSync } from "fs";
+
 export interface MessageFlagBlocks {
   type: 'message_start'
 }

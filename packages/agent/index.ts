@@ -12,6 +12,7 @@ interface AgentListener {
   onStart: () => void
   onTexting: (content: string) => void
   onThinking: (content: string) => void
+  onStop: (stopReason: string) => void
 }
 
 class VantaAgent {
@@ -64,6 +65,7 @@ class VantaAgent {
           this.listeners.forEach(listener => listener.onTexting(event.partial))
         }
         if (event.type === 'message_stop') {
+          this.listeners.forEach(listener => listener.onStop(event.out.stop_reason))
           this.messages.push({
             role: 'assistant',
             content_blocks: event.content_blocks
