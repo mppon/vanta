@@ -46,7 +46,7 @@ class AssistantMessages extends Container {
           : undefined
       )
 
-    const box = new Box(0.5, 0.5, text => text)
+    const box = new Box(1, 1, text => text)
     box.addChild(markdown)
 
     return {
