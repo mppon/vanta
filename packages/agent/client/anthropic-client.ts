@@ -3,36 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { ContentBlockParam, MessageParam, Tool, ToolResultBlockParam } from '@anthropic-ai/sdk/resources';
 import type { AgentMessage } from '../types';
 import { parseStreamingJson } from '../utils/json-parse'
-
-export interface MessageFlagBlocks {
-  type: 'message_start'
-}
-
-export interface ContentYieldBlocks {
-  type: 'text' | 'thinking'
-  partial: string
-  content: string
-}
-
-interface ToolCallYieldBlocks {
-  type: 'tool_call'
-  tools: Array<{
-    id: string
-    name: string
-    arguments: unknown
-  }>
-}
-
-interface MessageYieldBlocks {
-  type: 'message_stop'
-  content_blocks: ContentBlockParam[]
-  out: {
-    stop_reason: string
-    toolCalls: ToolCallYieldBlocks['tools']
-  }
-}
-
-export type YieldBlocks = ContentYieldBlocks | ToolCallYieldBlocks | MessageYieldBlocks | MessageFlagBlocks
+import type { YieldBlocks, MessageYieldBlocks } from './types'
 
 interface AnthropicClientOptions {
   apiKey: string;
