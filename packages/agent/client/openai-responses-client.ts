@@ -1,0 +1,209 @@
+import OpenAI from 'openai'
+import type {
+  FunctionTool,
+  Response,
+  ResponseInput,
+  ResponseInputItem,
+  ResponseOutputItem
+} from 'openai/resources/responses/responses'
+import type { ToolDefinition } from '../../tool/base'
+import type { AgentMessage, MessageToolResult } from '../types'
+import { parseStreamingJson } from '../utils/json-parse'
+import type { MessageYieldBlocks, YieldBlocks } from './types'
+
+interface OpenAIResponsesClientOptions {
+  apiKey: string
+  baseURL: string
+  model: string
+}
+
+class OpenAIResponsesClient {
+  private apiKey: string
+  private baseURL: string
+  private model: string
+  private client: OpenAI
+
+  constructor(options: OpenAIResponsesClientOptions) {
+    this.apiKey = options.apiKey
+    this.baseURL = options.baseURL
+    this.model = options.model
+    this.client = this.initializeClient()
+  }
+
+  private initializeClient() {
+    return new OpenAI({
+      apiKey: this.apiKey,
+      baseURL: this.baseURL
+    })
+  }
+
+  private formatToolResult(result: MessageToolResult): string {
+    const content = typeof result.content === 'string'
+      ? result.content
+      : JSON.stringify(result.content) ?? String(result.content)
+
+    if (!result.is_error) return content
+    return JSON.stringify({ error: content })
+  }
+
+  private formatMessagesToOpenAI(messages: AgentMessage[]): {
+    instructions?: string
+    input: ResponseInput
+  } {
+    let instructions = ''
+    const input: ResponseInput = []
+
+    for (const message of messages) {
+      if (message.role === 'system') {
+        instructions += message.content
+        continue
+      }
+
+      if (message.role === 'user') {
+        input.push({
+          role: 'user',
+          content: message.content
+        })
+        continue
+      }
+
+      if (message.role === 'assistant') {
+        input.push(...message.content_blocks as ResponseInputItem[])
+        continue
+      }
+
+      for (const result of message.tool_results) {
+        input.push({
+          type: 'function_call_output',
+          call_id: result.tool_use_id,
+          output: this.formatToolResult(result)
+        })
+      }
+    }
+
+    return {
+      instructions: instructions,
+      input
+    }
+  }
+
+  private formatToolsToOpenAI(tools: ToolDefinition[] = []): FunctionTool[] {
+    return tools.map(tool => ({
+      type: 'function',
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.input_schema ?? null,
+      strict: false
+    }))
+  }
+
+  private getToolCalls(output: ResponseOutputItem[]): MessageYieldBlocks['out']['toolCalls'] {
+    return output
+      .filter(item => item.type === 'function_call')
+      .map(item => ({
+        id: item.call_id,
+        name: item.name,
+        arguments: parseStreamingJson(item.arguments)
+      }))
+  }
+
+  private getStopReason(response: Response, hasToolCalls: boolean): string {
+    if (hasToolCalls) return 'tool_use'
+    if (response.status === 'completed') return 'end_turn'
+    if (response.status === 'incomplete') {
+      if (response.incomplete_details?.reason === 'max_output_tokens') return 'max_tokens'
+      return response.incomplete_details?.reason ?? 'incomplete'
+    }
+    return response.status ?? 'pending'
+  }
+
+  private formatMessageStop(response: Response): MessageYieldBlocks {
+    const toolCalls = this.getToolCalls(response.output)
+    return {
+      type: 'message_stop',
+      content_blocks: response.output,
+      out: {
+        stop_reason: this.getStopReason(response, toolCalls.length > 0),
+        toolCalls
+      }
+    }
+  }
+
+  public async *sendMessage(messages: AgentMessage[], tools: ToolDefinition[] = []): AsyncGenerator<YieldBlocks> {
+    const { instructions, input } = this.formatMessagesToOpenAI(messages)
+    const stream = await this.client.responses.create({
+      model: this.model,
+      input,
+      instructions,
+      max_output_tokens: 4096,
+      tools: this.formatToolsToOpenAI(tools),
+      include: ['reasoning.encrypted_content'],
+      store: false,
+      stream: true
+    })
+
+    const textPartials = new Map<string, string>()
+    const thinkingPartials = new Map<string, string>()
+
+    for await (const event of stream) {
+      if (event.type === 'response.created') {
+        yield { type: 'message_start' }
+        continue
+      }
+
+      if (event.type === 'response.output_text.delta' || event.type === 'response.refusal.delta') {
+        const key = `${event.item_id}:${event.content_index}`
+        const partial = (textPartials.get(key) ?? '') + event.delta
+        textPartials.set(key, partial)
+        yield {
+          type: 'text',
+          content: event.delta,
+          partial
+        }
+        continue
+      }
+
+      if (event.type === 'response.reasoning_summary_text.delta') {
+        const key = `${event.item_id}:summary:${event.summary_index}`
+        const partial = (thinkingPartials.get(key) ?? '') + event.delta
+        thinkingPartials.set(key, partial)
+        yield {
+          type: 'thinking',
+          content: event.delta,
+          partial
+        }
+        continue
+      }
+
+      if (event.type === 'response.reasoning_text.delta') {
+        const key = `${event.item_id}:content:${event.content_index}`
+        const partial = (thinkingPartials.get(key) ?? '') + event.delta
+        thinkingPartials.set(key, partial)
+        yield {
+          type: 'thinking',
+          content: event.delta,
+          partial
+        }
+        continue
+      }
+
+      if (event.type === 'response.completed' || event.type === 'response.incomplete') {
+        yield this.formatMessageStop(event.response)
+        continue
+      }
+
+      if (event.type === 'error') {
+        throw new Error(event.message)
+      }
+
+      if (event.type === 'response.failed') {
+        throw new Error(event.response.error?.message ?? 'OpenAI response failed')
+      }
+    }
+  }
+}
+
+export {
+  OpenAIResponsesClient,
+  type OpenAIResponsesClientOptions
+}

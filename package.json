@@ -47,6 +47,7 @@
     "@earendil-works/pi-tui": "^0.84.2",
     "chalk": "^6.0.0",
     "dotenv": "^17.4.2",
+    "openai": "^6.49.0",
     "partial-json": "^0.1.7"
   }
 }

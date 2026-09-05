@@ -32,7 +32,7 @@ const tool_manage = new ToolManage([
 const system_prompt = buildSystemPrompt()
 
 const vanta = new VantaAgent({
-  provider: 'anthropic',
+  provider: 'openai',
   apiKey: process.env.ANTHROPIC_API_KEY || '',
   baseURL: process.env.ANTHROPIC_BASE_URL || '',
   toolManage: tool_manage,

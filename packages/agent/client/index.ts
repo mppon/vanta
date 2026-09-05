@@ -1,6 +1,8 @@
 import type { ToolDefinition } from '../../tool/base';
 import type { AgentMessage } from '../types';
-import { AnthropicClient, type YieldBlocks } from './anthropic-client'
+import { AnthropicClient } from './anthropic-client'
+import { OpenAIResponsesClient } from './openai-responses-client'
+import type { YieldBlocks } from './types'
 
 interface ClientOptions {
   provider: 'anthropic' | 'openai'
@@ -9,18 +11,22 @@ interface ClientOptions {
   model: string;
 }
 class Client {
-  private client: AnthropicClient | undefined
+  private client: AnthropicClient | OpenAIResponsesClient
   constructor(options: ClientOptions) {
     const { provider, ...rest } = options
     if (provider === 'anthropic') {
       this.client = new AnthropicClient({
         ...rest
       })
+    } else {
+      this.client = new OpenAIResponsesClient({
+        ...rest
+      })
     }
   }
 
   public sendMessages(messages: AgentMessage[], tools: ToolDefinition[]): AsyncGenerator<YieldBlocks> {
-    return this.client!.sendMessage(messages, tools)
+    return this.client.sendMessage(messages, tools)
   }
 }
 export {

@@ -51,7 +51,7 @@ class AnthropicClient {
       if (msg.role === 'assistant') {
         api_messages.push({
           role: 'assistant',
-          content: msg.content_blocks
+          content: msg.content_blocks as ContentBlockParam[]
         })
         continue
       }
