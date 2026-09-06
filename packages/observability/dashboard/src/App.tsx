@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ExchangeMeta } from './types'
-import { getExchange, getPayload, listExchanges } from './api'
+import { getAggregatedResponse, getExchange, getPayload, listExchanges } from './api'
 import { JsonPayloadViewer } from './components/JsonPayloadViewer'
 import { parsePayload, type ParsedPayload } from './payload'
 
-type DetailTab = 'meta' | 'request' | 'response'
+type DetailTab = 'meta' | 'request' | 'response' | 'aggregate'
 
 function formatBytes(value: number | undefined): string {
   const bytes = Number(value ?? 0)
@@ -86,9 +86,9 @@ interface CallDetailsProps {
 }
 
 function CallDetails({ call, activeTab, loading, payload, payloadError, onTabChange }: CallDetailsProps) {
-  const rawUrl = activeTab === 'meta'
-    ? undefined
-    : `/api/exchanges/${encodeURIComponent(call?.id ?? '')}/${activeTab}`
+  const rawUrl = activeTab === 'request' || activeTab === 'response'
+    ? `/api/exchanges/${encodeURIComponent(call?.id ?? '')}/${activeTab}`
+    : undefined
 
   return (
     <section className="details">
@@ -111,14 +111,14 @@ function CallDetails({ call, activeTab, loading, payload, payloadError, onTabCha
       </div>
 
       <nav className="tabs" aria-label="调用详情">
-        {(['meta', 'request', 'response'] as DetailTab[]).map(tab => (
+        {(['meta', 'request', 'response', 'aggregate'] as DetailTab[]).map(tab => (
           <button
             className={activeTab === tab ? 'active' : ''}
             key={tab}
             type="button"
             onClick={() => onTabChange(tab)}
           >
-            {{ meta: '元信息', request: '完整请求', response: '完整响应' }[tab]}
+            {{ meta: '元信息', request: '完整请求', response: '完整响应', aggregate: '整合响应' }[tab]}
           </button>
         ))}
       </nav>
@@ -198,8 +198,13 @@ export default function App() {
     setPayload(undefined)
     setPayloadError(undefined)
     setPayloadLoading(true)
-    void getPayload(selectedCall?.id, activeTab, controller.signal)
-      .then(raw => setPayload(parsePayload(raw)))
+    const payloadPromise = activeTab === 'aggregate'
+      ? getAggregatedResponse(selectedCall?.id, controller.signal)
+        .then(data => ({ kind: 'json', format: 'json', data }) as ParsedPayload)
+      : getPayload(selectedCall?.id, activeTab, controller.signal)
+        .then(parsePayload)
+    void payloadPromise
+      .then(setPayload)
       .catch((error: unknown) => {
         if (!(error instanceof DOMException && error.name === 'AbortError')) setPayloadError(errorMessage(error))
       })

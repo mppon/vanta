@@ -323,4 +323,14 @@ export class FileLogStore {
       return undefined
     }
   }
+
+  async readPayload(id: string, kind: 'request' | 'response'): Promise<Buffer | undefined> {
+    const directory = await this.findDirectory(id)
+    if (!directory) return undefined
+    try {
+      return await readFile(path.join(directory, `${kind}.body`))
+    } catch {
+      return undefined
+    }
+  }
 }

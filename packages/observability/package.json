@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p dashboard/tsconfig.json"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "0.116.0",
     "dotenv": "^17.4.2",
+    "openai": "6.49.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-json-view-lite": "^2.5.0"

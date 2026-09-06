@@ -12,6 +12,7 @@ import {
 import { request as httpsRequest } from 'node:https'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
+import { aggregateLoggedResponse } from './aggregation/sdk-sse'
 import { loadObservabilityConfig } from './config'
 import { FileLogStore, type FileExchangeRecorder } from './storage/file-store'
 import type { ExchangeStatus, LlmProvider, ObservabilityConfig } from './types'
@@ -261,6 +262,28 @@ async function handleApi(res: ServerResponse, requestUrl: URL, store: FileLogSto
     const requestedLimit = Number.parseInt(requestUrl.searchParams.get('limit') ?? '100', 10)
     const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 500) : 100
     json(res, 200, { items: await store.list(limit) })
+    return true
+  }
+
+  const aggregateMatch = requestUrl.pathname.match(/^\/api\/exchanges\/([^/]+)\/response\/aggregate$/)
+  if (aggregateMatch) {
+    const id = aggregateMatch[1]
+    const [exchange, responseBody] = await Promise.all([
+      store.get(id),
+      store.readPayload(id, 'response')
+    ])
+    if (!exchange || !responseBody) {
+      json(res, 404, { error: 'response_not_found' })
+      return true
+    }
+    try {
+      json(res, 200, await aggregateLoggedResponse(exchange, responseBody))
+    } catch (error) {
+      json(res, 422, {
+        error: 'response_aggregation_failed',
+        message: error instanceof Error ? error.message : String(error)
+      })
+    }
     return true
   }
 

@@ -2,7 +2,14 @@ import type { ExchangeMeta } from './types'
 
 async function assertResponse(response: Response): Promise<Response> {
   if (response.ok) return response
-  throw new Error(`HTTP ${response.status}`)
+  let detail = ''
+  try {
+    const body = await response.json() as { message?: string }
+    detail = body?.message ? `：${body.message}` : ''
+  } catch {
+    // 非 JSON 错误响应只展示 HTTP 状态。
+  }
+  throw new Error(`HTTP ${response.status}${detail}`)
 }
 
 export async function listExchanges(signal?: AbortSignal): Promise<ExchangeMeta[]> {
@@ -28,4 +35,16 @@ export async function getPayload(id: string, kind: 'request' | 'response', signa
     signal
   }))
   return response.text()
+}
+
+/** 获取服务端通过官方 SDK 重放并聚合后的最终响应。 */
+export async function getAggregatedResponse(id: string, signal?: AbortSignal): Promise<object | unknown[]> {
+  const response = await assertResponse(await fetch(`/api/exchanges/${encodeURIComponent(id)}/response/aggregate`, {
+    cache: 'no-store',
+    signal
+  }))
+  const body = await response.json() as unknown
+  if (Array.isArray(body)) return body
+  if (typeof body === 'object' && body !== null) return body
+  return { value: body }
 }
