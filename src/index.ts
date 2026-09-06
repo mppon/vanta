@@ -31,19 +31,21 @@ const tool_manage = new ToolManage([
 
 const system_prompt = buildSystemPrompt()
 
-const provider: 'openai' | 'anthropic' = process.env.VANTA_PROVIDER === 'anthropic'
+const provider = process.env.VANTA_PROVIDER === 'anthropic'
   ? 'anthropic'
   : 'openai'
+
+const logger = process.env.VANTA_LOGGER === 'true'
 
 const providerConfig = provider === 'openai'
   ? {
     apiKey: process.env.OPENAI_API_KEY ?? '',
-    baseURL: process.env.OPENAI_BASE_URL ?? '',
+    baseURL: logger ? process.env.OPENAI_BASE_URL ?? '' : process.env.VANTA_OPENAI_UPSTREAM ?? '',
     model: process.env.OPENAI_MODEL ?? ''
   }
   : {
     apiKey: process.env.ANTHROPIC_API_KEY ?? '',
-    baseURL: process.env.ANTHROPIC_BASE_URL ?? '',
+    baseURL: logger ? process.env.ANTHROPIC_BASE_URL ?? '' : process.env.VANTA_ANTHROPIC_UPSTREAM ?? '',
     model: process.env.ANTHROPIC_MODEL ?? ''
   }
 
