@@ -1,0 +1,28 @@
+{
+  "name": "@vanta/observability",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build --config dashboard/vite.config.ts",
+    "start": "pnpm build && tsx src/index.ts",
+    "dev:server": "tsx watch src/index.ts",
+    "dev:dashboard": "vite --config dashboard/vite.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p dashboard/tsconfig.json"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "react-json-view-lite": "^2.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
+    "@vitejs/plugin-react": "^6.1.1",
+    "tsx": "^4.23.12",
+    "typescript": "^7.0.2",
+    "vite": "^8.2.2"
+  }
+}

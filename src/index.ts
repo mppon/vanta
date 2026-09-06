@@ -31,12 +31,26 @@ const tool_manage = new ToolManage([
 
 const system_prompt = buildSystemPrompt()
 
+const provider: 'openai' | 'anthropic' = process.env.VANTA_PROVIDER === 'anthropic'
+  ? 'anthropic'
+  : 'openai'
+
+const providerConfig = provider === 'openai'
+  ? {
+    apiKey: process.env.OPENAI_API_KEY ?? '',
+    baseURL: process.env.OPENAI_BASE_URL ?? '',
+    model: process.env.OPENAI_MODEL ?? ''
+  }
+  : {
+    apiKey: process.env.ANTHROPIC_API_KEY ?? '',
+    baseURL: process.env.ANTHROPIC_BASE_URL ?? '',
+    model: process.env.ANTHROPIC_MODEL ?? ''
+  }
+
 const vanta = new VantaAgent({
-  provider: 'openai',
-  apiKey: process.env.ANTHROPIC_API_KEY || '',
-  baseURL: process.env.ANTHROPIC_BASE_URL || '',
+  provider,
+  ...providerConfig,
   toolManage: tool_manage,
-  model: process.env.ANTHROPIC_MODEL || '',
   systemPrompt: system_prompt
 })
 

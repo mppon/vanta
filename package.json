@@ -24,11 +24,15 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsdown",
+    "build": "tsdown && pnpm --filter @vanta/observability build",
     "start": "npx tsx src/index.ts",
+    "observability": "pnpm --filter @vanta/observability build && tsx packages/observability/src/index.ts",
+    "observability:server": "tsx packages/observability/src/index.ts",
+    "dashboard:build": "pnpm --filter @vanta/observability build",
+    "dashboard:dev": "pnpm --filter @vanta/observability dev:dashboard",
     "dev": "tsdown --watch",
     "test": "tsx --test tests/*.test.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && pnpm --filter @vanta/observability typecheck",
     "release": "bumpp",
     "prepublishOnly": "pnpm run build"
   },
