@@ -108,12 +108,12 @@ class OpenAIResponsesClient {
   }
 
   private getStopReason(response: Response, hasToolCalls: boolean): string {
-    if (hasToolCalls) return 'tool_use'
-    if (response.status === 'completed') return 'end_turn'
     if (response.status === 'incomplete') {
       if (response.incomplete_details?.reason === 'max_output_tokens') return 'max_tokens'
       return response.incomplete_details?.reason ?? 'incomplete'
     }
+    if (hasToolCalls) return 'tool_use'
+    if (response.status === 'completed') return 'end_turn'
     return response.status ?? 'pending'
   }
 
