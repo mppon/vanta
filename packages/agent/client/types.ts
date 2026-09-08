@@ -23,6 +23,13 @@ export interface MessageYieldBlocks {
     out: {
         stop_reason: string
         toolCalls: ToolCallYieldBlocks['tools']
+        usage: {
+            total_tokens?: number
+            input_tokens?: number
+            output_tokens?: number
+            read_cache_tokens?: number
+            write_cache_tokens?: number
+        }
     }
 }
 

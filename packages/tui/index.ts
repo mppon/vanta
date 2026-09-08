@@ -11,6 +11,7 @@ import {
 import type { VantaAgent } from "../agent";
 import { MessagesBoard } from './components/chat/MessagesBoard'
 import { EditorComponent } from './components/chat/editorComponent'
+import { Footer } from './components/footer'
 import chalk from "chalk";
 
 class VantaUI {
@@ -23,6 +24,7 @@ class VantaUI {
   private loaderMessage?: string
   private isNewMessage: boolean
   private stopText: Text
+  private footer: Footer
 
   constructor(agent: VantaAgent) {
     this.agent = agent
@@ -32,9 +34,11 @@ class VantaUI {
     this.msgboard = new MessagesBoard(this.tui)
     this.editor = new EditorComponent(this.tui, (text) => this.onSubmit(text))
     this.stopText = new Text("", 1, 1, (text) => chalk.bgGray(text));
+    this.footer = new Footer(agent)
     const controls = new Container()
     controls.addChild(this.loaderContainer)
     controls.addChild(this.editor)
+    controls.addChild(this.footer)
     controls.addChild(this.stopText)
     this.tui.setLayoutRoot(new VStack([
       {

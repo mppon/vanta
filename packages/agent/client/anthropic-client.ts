@@ -119,7 +119,14 @@ class AnthropicClient {
     const blocks: ContentBlockParam[] = []
     const out: MessageYieldBlocks['out'] = {
       stop_reason: 'pending',
-      toolCalls: []
+      toolCalls: [],
+      usage: {
+        total_tokens: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        read_cache_tokens: 0,
+        write_cache_tokens: 0
+      }
     }
     for await (const chunk of stream) {
       if (chunk.type === 'message_start') {
@@ -176,6 +183,21 @@ class AnthropicClient {
         if (chunk.delta.stop_reason) {
           out.stop_reason = chunk.delta.stop_reason
         }
+        if (chunk.usage) {
+          if (chunk.usage.input_tokens) {
+            out.usage.input_tokens = chunk.usage.input_tokens
+          }
+          if (chunk.usage.output_tokens) {
+            out.usage.output_tokens = chunk.usage.output_tokens
+          }
+          if (chunk.usage.cache_read_input_tokens) {
+            out.usage.read_cache_tokens = chunk.usage.cache_read_input_tokens
+          }
+          if (chunk.usage.cache_creation_input_tokens) {
+            out.usage.write_cache_tokens = chunk.usage.cache_creation_input_tokens
+          }
+        }
+        out.usage.total_tokens = (out.usage.input_tokens || 0) + (out.usage.output_tokens || 0) + (out.usage.read_cache_tokens || 0) + (out.usage.write_cache_tokens || 0)
       }
 
       if (chunk.type === 'message_stop') {

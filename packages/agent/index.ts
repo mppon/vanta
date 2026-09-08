@@ -21,18 +21,20 @@ class VantaAgent {
   private toolManage: ToolManage
   private tools: ToolDefinition[]
   private listeners: AgentListener[]
+  private contextSize: number
   constructor(options: VantAgentOptions) {
     this.client = new Client(options)
     this.messages = []
     this.toolManage = options.toolManage
     this.tools = this.toolManage.getAllToolsDefinition()
+    this.listeners = []
+    this.contextSize = 200 * 1000 // 200k
     if (options?.systemPrompt) {
       this.messages.push({
         role: 'system',
         content: options?.systemPrompt
       })
     }
-    this.listeners = []
   }
 
   public createUserMessages(content: string): UserMessages {
@@ -46,6 +48,49 @@ class VantaAgent {
     this.listeners.push(listener)
     return () => {
       this.listeners = this.listeners.filter(ler => ler !== listener)
+    }
+  }
+
+  /**从后往前找最后一个assistant消息 */
+  public getLastAssistantMessage() {
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      const msg = this.messages[i]
+      if (msg.role === 'assistant') {
+        return { usage: msg.out.usage, index: i }
+      }
+    }
+    return { usage: undefined, index: -1 }
+  }
+
+  /**根据消息类型计算tokens，粗略估算每4个字符约等于1个token */
+  public caculateTokens(msg: AgentMessage) {
+    let chars = 0
+    switch (msg.role) {
+      case 'user':
+        chars = msg.content.length
+        break
+      case 'tool':
+        chars = msg.tool_results.map(res => res.content).join('').length
+        break
+      default:
+        return 0
+    }
+    return Math.ceil(chars / 4)
+  }
+
+  public getContextUsage() {
+    const { usage, index } = this.getLastAssistantMessage()
+    /**assistant后续的消息tokens */
+    let afterTokens = 0
+    for (let i = index + 1; i < this.messages.length; i++) {
+      const msg = this.messages[i]
+      afterTokens += this.caculateTokens(msg)
+    }
+
+    const tokens = (usage?.total_tokens || 0) + afterTokens
+    return {
+      tokens: tokens,
+      percent: Math.ceil((tokens / this.contextSize) * 100)
     }
   }
 
@@ -68,7 +113,8 @@ class VantaAgent {
           this.listeners.forEach(listener => listener.onStop(event.out.stop_reason))
           this.messages.push({
             role: 'assistant',
-            content_blocks: event.content_blocks
+            content_blocks: event.content_blocks,
+            out: event.out
           })
 
           if (event.out.toolCalls.length > 0) {

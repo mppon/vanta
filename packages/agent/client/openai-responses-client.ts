@@ -124,12 +124,19 @@ class OpenAIResponsesClient {
       content_blocks: response.output,
       out: {
         stop_reason: this.getStopReason(response, toolCalls.length > 0),
-        toolCalls
+        toolCalls,
+        usage: {
+          total_tokens: response.usage?.total_tokens || 0,
+          input_tokens: response.usage?.input_tokens || 0,
+          output_tokens: response.usage?.output_tokens || 0
+        }
       }
     }
   }
 
   public async *sendMessage(messages: AgentMessage[], tools: ToolDefinition[] = []): AsyncGenerator<YieldBlocks> {
+    // https://developers.openai.com/api/docs/guides/streaming-responses?api-mode=responses
+    // https://developers.openai.com/api/reference/resources/responses/methods/create
     const { instructions, input } = this.formatMessagesToOpenAI(messages)
     const stream = await this.client.responses.create({
       model: this.model,

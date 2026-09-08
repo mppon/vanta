@@ -19,7 +19,18 @@ export interface ToolMessages {
 
 export interface AssistantMessages {
   role: 'assistant'
-  content_blocks: unknown[]
+  content_blocks: unknown[],
+  out: {
+    stop_reason: string
+    toolCalls: unknown[],
+    usage: {
+      total_tokens?: number
+      input_tokens?: number
+      output_tokens?: number
+      read_cache_tokens?: number
+      write_cache_tokens?: number
+    }
+  }
 }
 
 export type AgentMessage = UserMessages | SystemMessages | ToolMessages | AssistantMessages
