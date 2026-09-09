@@ -134,7 +134,7 @@ class OpenAIResponsesClient {
     }
   }
 
-  public async *sendMessage(messages: AgentMessage[], tools: ToolDefinition[] = []): AsyncGenerator<YieldBlocks> {
+  public async *sendMessage(messages: AgentMessage[], tools: ToolDefinition[] = [], signal?: AbortSignal): AsyncGenerator<YieldBlocks> {
     // https://developers.openai.com/api/docs/guides/streaming-responses?api-mode=responses
     // https://developers.openai.com/api/reference/resources/responses/methods/create
     const { instructions, input } = this.formatMessagesToOpenAI(messages)
@@ -147,7 +147,11 @@ class OpenAIResponsesClient {
       include: ['reasoning.encrypted_content'],
       store: false,
       stream: true
-    })
+    },
+      {
+        signal
+      }
+    )
 
     const textPartials = new Map<string, string>()
     const thinkingPartials = new Map<string, string>()

@@ -22,6 +22,7 @@ class VantaAgent {
   private tools: ToolDefinition[]
   private listeners: AgentListener[]
   private contextSize: number
+  private controller?: AbortController
   constructor(options: VantAgentOptions) {
     this.client = new Client(options)
     this.messages = []
@@ -94,53 +95,65 @@ class VantaAgent {
     }
   }
 
+  public abort() {
+    this.controller?.abort()
+  }
+
   public async run(message: AgentMessage, context: ToolExecutionContext = {}) {
     if (!this.client) return
+    const controller = new AbortController()
+    this.controller = controller
     this.messages.push(message)
-    while (true) {
-      const toolCalls = []
-      for await (const event of this.client.sendMessages(this.messages, this.tools)) {
-        if (event.type === 'message_start') {
-          this.listeners.forEach(listener => listener.onStart())
-        }
-        if (event.type === 'thinking') {
-          this.listeners.forEach(listener => listener.onThinking(event.partial))
-        }
-        if (event.type === 'text') {
-          this.listeners.forEach(listener => listener.onTexting(event.partial))
-        }
-        if (event.type === 'message_stop') {
-          this.listeners.forEach(listener => listener.onStop(event.out.stop_reason))
-          this.messages.push({
-            role: 'assistant',
-            content_blocks: event.content_blocks,
-            out: event.out
-          })
-
-          if (event.out.toolCalls.length > 0) {
-            toolCalls.push(...event.out.toolCalls)
+    try {
+      while (true) {
+        const toolCalls = []
+        for await (const event of this.client.sendMessages(this.messages, this.tools, controller.signal)) {
+          if (event.type === 'message_start') {
+            this.listeners.forEach(listener => listener.onStart())
           }
+          if (event.type === 'thinking') {
+            this.listeners.forEach(listener => listener.onThinking(event.partial))
+          }
+          if (event.type === 'text') {
+            this.listeners.forEach(listener => listener.onTexting(event.partial))
+          }
+          if (event.type === 'message_stop') {
+            this.listeners.forEach(listener => listener.onStop(event.out.stop_reason))
+            this.messages.push({
+              role: 'assistant',
+              content_blocks: event.content_blocks,
+              out: event.out
+            })
 
-          if (toolCalls.length > 0) {
-            const content: Array<MessageToolResult> = []
-            for (const tool of toolCalls) {
-              const caller = await this.toolManage.execute(tool.name, tool.arguments, context)
-              content.push({
-                content: caller.content,
-                tool_use_id: tool.id,
-                is_error: !caller.success
+            if (event.out.toolCalls.length > 0) {
+              toolCalls.push(...event.out.toolCalls)
+            }
+
+            if (toolCalls.length > 0) {
+              const content: Array<MessageToolResult> = []
+              for (const tool of toolCalls) {
+                const caller = await this.toolManage.execute(tool.name, tool.arguments, context)
+                content.push({
+                  content: caller.content,
+                  tool_use_id: tool.id,
+                  is_error: !caller.success
+                })
+              }
+              this.messages.push({
+                role: 'tool',
+                tool_results: content
               })
             }
-            this.messages.push({
-              role: 'tool',
-              tool_results: content
-            })
           }
         }
-      }
 
-      if (toolCalls.length === 0) {
-        break
+        if (toolCalls.length === 0) {
+          break
+        }
+      }
+    } finally {
+      if (this.controller === controller) {
+        this.controller = undefined
       }
     }
   }

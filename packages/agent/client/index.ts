@@ -25,8 +25,8 @@ class Client {
     }
   }
 
-  public sendMessages(messages: AgentMessage[], tools: ToolDefinition[]): AsyncGenerator<YieldBlocks> {
-    return this.client.sendMessage(messages, tools)
+  public sendMessages(messages: AgentMessage[], tools: ToolDefinition[], signal?: AbortSignal): AsyncGenerator<YieldBlocks> {
+    return this.client.sendMessage(messages, tools, signal)
   }
 }
 export {

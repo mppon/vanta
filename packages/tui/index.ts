@@ -60,6 +60,7 @@ class VantaUI {
     ]))
     this.tui.addInputListener((data) => {
       if (matchesKey(data, 'ctrl+c')) {
+        this.agent.abort();
         this.tui.stop();
       }
     });

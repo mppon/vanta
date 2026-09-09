@@ -105,7 +105,7 @@ class AnthropicClient {
     }
   }
 
-  public async *sendMessage(messages: AgentMessage[], tools?: Array<Tool>): AsyncGenerator<YieldBlocks> {
+  public async *sendMessage(messages: AgentMessage[], tools?: Array<Tool>, signal?: AbortSignal): AsyncGenerator<YieldBlocks> {
     // https://platform.claude.com/docs/zh-CN/build-with-claude/streaming
     const { system, api_messages } = this.formatMessagesToAnthropic(messages)
     const stream = this.client.messages.stream({
@@ -114,7 +114,11 @@ class AnthropicClient {
       max_tokens: 4096,
       tools: tools,
       system
-    });
+    },
+      {
+        signal
+      }
+    );
 
     const blocks: ContentBlockParam[] = []
     const out: MessageYieldBlocks['out'] = {
