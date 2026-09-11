@@ -63,6 +63,9 @@ class VantaUI {
         this.agent.abort();
         this.tui.stop();
       }
+      if (matchesKey(data, 'escape')) {
+        this.agent.abort();
+      }
     });
     this.isNewMessage = true
     this.agent.subscribe({
@@ -125,6 +128,9 @@ class VantaUI {
         (s) => chalk.gray(s),
         message
       )
+      this.loader.onAbort = () => {
+        this.agent.abort()
+      }
       this.loaderContainer.addChild(this.loader)
     } else {
       this.loader.setMessage(message)
