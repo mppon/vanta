@@ -3,32 +3,24 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { ContentBlockParam, MessageParam, Tool, ToolResultBlockParam } from '@anthropic-ai/sdk/resources';
 import type { AgentMessage } from '../types';
 import { parseStreamingJson } from '../utils/json-parse'
-import type { YieldBlocks, MessageYieldBlocks } from './types'
+import type { ClientProfile, ModelClient, YieldBlocks, MessageYieldBlocks } from './types'
 
-interface AnthropicClientOptions {
-  apiKey: string;
-  baseURL: string;
-  model: string;
-}
-
-class AnthropicClient {
-  private apiKey: string;
-  private baseURL: string;
-  private model: string;
+class AnthropicClient implements ModelClient {
+  public readonly id: string
+  public readonly model: string
+  public readonly contextWindow: number
+  private readonly maxOutputTokens: number
   private client: Anthropic;
 
-  constructor(options: AnthropicClientOptions) {
-    this.apiKey = options.apiKey;
-    this.baseURL = options.baseURL;
-    this.model = options.model;
-    this.client = this.initializeClient();
-  }
-
-  private initializeClient() {
-    return new Anthropic({
-      apiKey: this.apiKey,
-      baseURL: this.baseURL,
-    });
+  constructor(profile: ClientProfile) {
+    this.id = profile.id
+    this.model = profile.model
+    this.contextWindow = profile.contextWindow ?? 200_000
+    this.maxOutputTokens = profile.maxOutputTokens ?? 4096
+    this.client = new Anthropic({
+      apiKey: profile.apiKey,
+      baseURL: profile.baseURL,
+    })
   }
 
   private formatMessagesToAnthropic(messages: AgentMessage[]): {
@@ -105,13 +97,13 @@ class AnthropicClient {
     }
   }
 
-  public async *sendMessage(messages: AgentMessage[], tools?: Array<Tool>, signal?: AbortSignal): AsyncGenerator<YieldBlocks> {
+  public async *sendMessages(messages: AgentMessage[], tools?: Array<Tool>, signal?: AbortSignal): AsyncGenerator<YieldBlocks> {
     // https://platform.claude.com/docs/zh-CN/build-with-claude/streaming
     const { system, api_messages } = this.formatMessagesToAnthropic(messages)
     const stream = this.client.messages.stream({
       model: this.model,
       messages: api_messages,
-      max_tokens: 4096,
+      max_tokens: this.maxOutputTokens,
       tools: tools,
       system
     },
@@ -216,6 +208,5 @@ class AnthropicClient {
 }
 
 export {
-  AnthropicClient,
-  type AnthropicClientOptions
+  AnthropicClient
 }

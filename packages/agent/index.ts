@@ -1,9 +1,10 @@
 import { ToolManage } from '../tool'
 import { type ToolDefinition, type ToolExecutionContext } from '../tool/base'
-import { Client, type ClientOptions } from './client'
+import type { ModelClient } from './client'
 import { type AgentMessage, type MessageToolResult, type UserMessages } from './types'
 
-type VantAgentOptions = ClientOptions & {
+type VantAgentOptions = {
+  client: ModelClient
   toolManage: ToolManage
   systemPrompt?: string
 }
@@ -16,7 +17,7 @@ interface AgentListener {
 }
 
 class VantaAgent {
-  private client: Client
+  private client: ModelClient
   private messages: AgentMessage[]
   private toolManage: ToolManage
   private tools: ToolDefinition[]
@@ -24,12 +25,12 @@ class VantaAgent {
   private contextSize: number
   private controller?: AbortController
   constructor(options: VantAgentOptions) {
-    this.client = new Client(options)
+    this.client = options.client
     this.messages = []
     this.toolManage = options.toolManage
     this.tools = this.toolManage.getAllToolsDefinition()
     this.listeners = []
-    this.contextSize = 200 * 1000 // 200k
+    this.contextSize = this.client.contextWindow
     if (options?.systemPrompt) {
       this.messages.push({
         role: 'system',
@@ -97,6 +98,17 @@ class VantaAgent {
 
   public abort() {
     this.controller?.abort()
+  }
+
+  /**仅允许在空闲时切换 client；旧上下文不可跨协议复用，因此只保留 system 消息。*/
+  public switchClient(client: ModelClient) {
+    if (this.controller) {
+      throw new Error('Cannot switch client while the agent is running.')
+    }
+
+    this.client = client
+    this.contextSize = client.contextWindow
+    this.messages = this.messages.filter(message => message.role === 'system')
   }
 
   public async run(message: AgentMessage, context: ToolExecutionContext = {}) {

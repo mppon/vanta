@@ -1,4 +1,5 @@
 import { VantaAgent } from '../packages/agent'
+import { createModelClient, type ClientProfile } from '../packages/agent/client'
 import {
   EditFileTool,
   FindTool,
@@ -49,9 +50,14 @@ const providerConfig = provider === 'openai'
     model: process.env.ANTHROPIC_MODEL ?? ''
   }
 
+const clientProfile: ClientProfile = {
+  id: provider,
+  protocol: provider === 'anthropic' ? 'anthropic-messages' : 'openai-responses',
+  ...providerConfig
+}
+
 const vanta = new VantaAgent({
-  provider,
-  ...providerConfig,
+  client: createModelClient(clientProfile),
   toolManage: tool_manage,
   systemPrompt: system_prompt
 })

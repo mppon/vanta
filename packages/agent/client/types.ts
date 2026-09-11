@@ -1,3 +1,30 @@
+import type { ToolDefinition } from '../../tool/base'
+import type { AgentMessage } from '../types'
+
+export type ClientProtocol = 'anthropic-messages' | 'openai-responses'
+
+export interface ClientProfile {
+    id: string
+    protocol: ClientProtocol
+    apiKey: string
+    baseURL: string
+    model: string
+    contextWindow?: number
+    maxOutputTokens?: number
+}
+
+export interface ModelClient {
+    readonly id: string
+    readonly model: string
+    readonly contextWindow: number
+
+    sendMessages(
+        messages: AgentMessage[],
+        tools: ToolDefinition[],
+        signal?: AbortSignal
+    ): AsyncGenerator<YieldBlocks>
+}
+
 export interface MessageFlagBlocks {
     type: 'message_start'
 }

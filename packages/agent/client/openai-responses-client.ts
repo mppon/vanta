@@ -9,31 +9,23 @@ import type {
 import type { ToolDefinition } from '../../tool/base'
 import type { AgentMessage, MessageToolResult } from '../types'
 import { parseStreamingJson } from '../utils/json-parse'
-import type { MessageYieldBlocks, YieldBlocks } from './types'
+import type { ClientProfile, MessageYieldBlocks, ModelClient, YieldBlocks } from './types'
 
-interface OpenAIResponsesClientOptions {
-  apiKey: string
-  baseURL: string
-  model: string
-}
-
-class OpenAIResponsesClient {
-  private apiKey: string
-  private baseURL: string
-  private model: string
+class OpenAIResponsesClient implements ModelClient {
+  public readonly id: string
+  public readonly model: string
+  public readonly contextWindow: number
+  private readonly maxOutputTokens: number
   private client: OpenAI
 
-  constructor(options: OpenAIResponsesClientOptions) {
-    this.apiKey = options.apiKey
-    this.baseURL = options.baseURL
-    this.model = options.model
-    this.client = this.initializeClient()
-  }
-
-  private initializeClient() {
-    return new OpenAI({
-      apiKey: this.apiKey,
-      baseURL: this.baseURL
+  constructor(profile: ClientProfile) {
+    this.id = profile.id
+    this.model = profile.model
+    this.contextWindow = profile.contextWindow ?? 200_000
+    this.maxOutputTokens = profile.maxOutputTokens ?? 4096
+    this.client = new OpenAI({
+      apiKey: profile.apiKey,
+      baseURL: profile.baseURL
     })
   }
 
@@ -134,7 +126,7 @@ class OpenAIResponsesClient {
     }
   }
 
-  public async *sendMessage(messages: AgentMessage[], tools: ToolDefinition[] = [], signal?: AbortSignal): AsyncGenerator<YieldBlocks> {
+  public async *sendMessages(messages: AgentMessage[], tools: ToolDefinition[] = [], signal?: AbortSignal): AsyncGenerator<YieldBlocks> {
     // https://developers.openai.com/api/docs/guides/streaming-responses?api-mode=responses
     // https://developers.openai.com/api/reference/resources/responses/methods/create
     const { instructions, input } = this.formatMessagesToOpenAI(messages)
@@ -142,7 +134,7 @@ class OpenAIResponsesClient {
       model: this.model,
       input,
       instructions,
-      max_output_tokens: 4096,
+      max_output_tokens: this.maxOutputTokens,
       tools: this.formatToolsToOpenAI(tools),
       include: ['reasoning.encrypted_content'],
       store: false,
@@ -215,6 +207,5 @@ class OpenAIResponsesClient {
 }
 
 export {
-  OpenAIResponsesClient,
-  type OpenAIResponsesClientOptions
+  OpenAIResponsesClient
 }
