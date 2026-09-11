@@ -30,16 +30,24 @@
     "observability:server": "tsx packages/observability/src/index.ts",
     "dashboard:build": "pnpm --filter @vanta/observability build",
     "dashboard:dev": "pnpm --filter @vanta/observability dev:dashboard",
+    "commit": "git-cz",
     "dev": "tsdown --watch",
     "test": "tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit && pnpm --filter @vanta/observability typecheck",
     "release": "bumpp",
     "prepublishOnly": "pnpm run build"
   },
+  "config": {
+    "commitizen": {
+      "path": "node_modules/cz-git"
+    }
+  },
   "devDependencies": {
     "@antfu/eslint-config": "^9.3.0",
     "@types/node": "^26.2.0",
     "bumpp": "^11.1.0",
+    "commitizen": "^4.3.2",
+    "cz-git": "^1.14.0",
     "eslint": "^10.8.1",
     "tsdown": "^0.22.5",
     "tsx": "^4.23.12",
