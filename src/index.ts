@@ -1,3 +1,5 @@
+#!/usr/bin/env node
+
 import { VantaAgent } from '../packages/agent'
 import { createModelClient, type ClientProfile } from '../packages/agent/client'
 import {

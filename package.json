@@ -16,6 +16,9 @@
   "bugs": {
     "url": "https://github.com/author/library/issues"
   },
+  "bin": {
+    "vanta": "./dist/index.mjs"
+  },
   "exports": {
     ".": "./dist/index.mjs",
     "./package.json": "./package.json"
