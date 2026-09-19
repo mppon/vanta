@@ -28,22 +28,9 @@ class ToolManage {
     if (!tool) throw new Error(`${name} not found.`)
 
     const release = await this.acquire(context.signal)
-    const startedAt = performance.now()
     try {
-      const result = await tool.execute(args, context)
-      this.notify(context, {
-        toolName: name,
-        durationMs: performance.now() - startedAt,
-        success: result.success,
-        errorCode: result.error?.code
-      })
-      return result
+      return await tool.execute(args, context)
     } catch (error) {
-      this.notify(context, {
-        toolName: name,
-        durationMs: performance.now() - startedAt,
-        success: false
-      })
       return {
         success: false,
         content: error instanceof Error ? error.message : String(error),
@@ -96,17 +83,6 @@ class ToolManage {
     const error = new Error('Tool execution was cancelled.')
     error.name = 'AbortError'
     return error
-  }
-
-  private notify(
-    context: ToolExecutionContext,
-    event: Parameters<NonNullable<ToolExecutionContext['onResult']>>[0]
-  ): void {
-    try {
-      context.onResult?.(event)
-    } catch {
-      // Observability hooks must never change tool execution semantics.
-    }
   }
 }
 

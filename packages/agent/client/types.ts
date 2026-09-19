@@ -7,7 +7,7 @@ export interface ClientProfile {
     id: string
     protocol: ClientProtocol
     apiKey: string
-    baseURL: string
+    baseURL?: string
     model: string
     contextWindow?: number
     maxOutputTokens?: number

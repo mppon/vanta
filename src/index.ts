@@ -15,7 +15,7 @@ import process from 'node:process'
 import dotenv from 'dotenv'
 import { VantaUI } from '../packages/tui'
 import { buildSystemPrompt } from './prompt'
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const read = new ReadFileTool()
 const write = new WriteFileTool()
@@ -38,17 +38,15 @@ const provider = process.env.VANTA_PROVIDER === 'anthropic'
   ? 'anthropic'
   : 'openai'
 
-const logger = process.env.VANTA_LOGGER === 'true'
-
 const providerConfig = provider === 'openai'
   ? {
     apiKey: process.env.OPENAI_API_KEY ?? '',
-    baseURL: logger ? process.env.OPENAI_BASE_URL ?? '' : process.env.VANTA_OPENAI_UPSTREAM ?? '',
+    baseURL: process.env.OPENAI_BASE_URL || undefined,
     model: process.env.OPENAI_MODEL ?? ''
   }
   : {
     apiKey: process.env.ANTHROPIC_API_KEY ?? '',
-    baseURL: logger ? process.env.ANTHROPIC_BASE_URL ?? '' : process.env.VANTA_ANTHROPIC_UPSTREAM ?? '',
+    baseURL: process.env.ANTHROPIC_BASE_URL || undefined,
     model: process.env.ANTHROPIC_MODEL ?? ''
   }
 

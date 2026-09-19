@@ -15,12 +15,6 @@ export interface ToolDefinition {
 }
 export interface ToolExecutionContext {
   signal?: AbortSignal;
-  onResult?: (event: {
-    toolName: string;
-    durationMs: number;
-    success: boolean;
-    errorCode?: string;
-  }) => void;
 }
 export abstract class BaseTool<TInput = unknown> {
   abstract readonly definition: ToolDefinition;
