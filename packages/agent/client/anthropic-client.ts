@@ -1,4 +1,4 @@
-// https://platform.claude.com/docs/en/api/typescript/beta/messages/create
+// https://platform.claude.com/docs/zh-CN/api/typescript/beta/messages/create
 import Anthropic from '@anthropic-ai/sdk';
 import type { ContentBlockParam, MessageParam, Tool, ToolResultBlockParam } from '@anthropic-ai/sdk/resources';
 import type { AgentMessage } from '../types';
