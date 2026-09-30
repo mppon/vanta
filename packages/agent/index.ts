@@ -1,6 +1,6 @@
 import { ToolManage } from '../tool'
 import { type ToolDefinition, type ToolExecutionContext } from '../tool/base'
-import type { ModelClient } from './client'
+import type { ModelClient, ReasoningEffort } from './client'
 import { type AgentMessage, type MessageToolResult, type UserMessages } from './types'
 
 type VantAgentOptions = {
@@ -98,6 +98,17 @@ class VantaAgent {
 
   public abort() {
     this.controller?.abort()
+  }
+
+  public getModelSettings() {
+    return {
+      model: this.client.model,
+      reasoningEffort: this.client.reasoningEffort
+    }
+  }
+
+  public setReasoningEffort(effort: ReasoningEffort) {
+    this.client.setReasoningEffort(effort)
   }
 
   /**仅允许在空闲时切换 client；旧上下文不可跨协议复用，因此只保留 system 消息。*/

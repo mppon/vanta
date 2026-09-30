@@ -12,7 +12,10 @@ import type { VantaAgent } from "../agent";
 import { MessagesBoard } from './components/chat/MessagesBoard'
 import { EditorComponent } from './components/chat/editorComponent'
 import { Footer } from './components/footer'
+import { SelectorHost } from './components/selectorHost'
 import chalk from "chalk";
+import { SlashCommandRegistry } from './commands'
+import { createEffortCommand } from './commands/effort'
 
 class VantaUI {
   private tui: TuiAltScreen
@@ -20,11 +23,13 @@ class VantaUI {
   private agent: VantaAgent
   private msgboard: MessagesBoard
   private editor: EditorComponent
+  private selectorHost: SelectorHost
   private loader?: CancellableLoader
   private loaderMessage?: string
   private isNewMessage: boolean
   private stopText: Text
   private footer: Footer
+  private commandRegistry: SlashCommandRegistry
 
   constructor(agent: VantaAgent) {
     this.agent = agent
@@ -32,12 +37,27 @@ class VantaUI {
     this.tui = new TuiAltScreen(terminal);
     this.loaderContainer = new Container();
     this.msgboard = new MessagesBoard(this.tui)
-    this.editor = new EditorComponent(this.tui, (text) => this.onSubmit(text))
+    this.commandRegistry = new SlashCommandRegistry(
+      [
+        createEffortCommand({
+          agent,
+          showSelector: create => this.selectorHost.show(create),
+          showMessage: message => this.showStatus(message)
+        })
+      ],
+      commandName => this.showStatus(`Unknown command: /${commandName}`)
+    )
+    this.editor = new EditorComponent(
+      this.tui,
+      (text) => this.onSubmit(text),
+      this.commandRegistry.getAutocompleteCommands()
+    )
+    this.selectorHost = new SelectorHost(this.tui, this.editor)
     this.stopText = new Text("", 1, 1, (text) => chalk.bgGray(text));
     this.footer = new Footer(agent)
     const controls = new Container()
     controls.addChild(this.loaderContainer)
-    controls.addChild(this.editor)
+    controls.addChild(this.selectorHost)
     controls.addChild(this.footer)
     controls.addChild(this.stopText)
     this.tui.setLayoutRoot(new VStack([
@@ -104,19 +124,33 @@ class VantaUI {
   }
 
   private onStop(stopReason: string) {
-    this.stopText.setText(`Stop Reason: ${stopReason}`)
-    this.tui.requestRender()
+    this.showStatus(`Stop Reason: ${stopReason}`)
   }
 
 
   private async onSubmit(text: string) {
-    if (!text.trim()) return
-    const user_msg = this.agent.createUserMessages(text)
+    /** 去除输入首尾空白后再进行命令匹配或发送消息。 */
+    const normalizedText = text.trim()
+    if (!normalizedText) return
+
+    const commandHandled = await this.commandRegistry.execute(normalizedText)
+    if (commandHandled) return
+
+    const user_msg = this.agent.createUserMessages(normalizedText)
     this.msgboard.appendMessages(user_msg)
     this.editor.setDisabled(true)
-    await this.agent.run(user_msg)
-    this.hideLoader()
-    this.editor.setDisabled(false)
+    try {
+      await this.agent.run(user_msg)
+    } finally {
+      this.hideLoader()
+      this.editor.setDisabled(false)
+    }
+  }
+
+  /** 统一更新底部状态文本并触发界面刷新。 */
+  private showStatus(message: string) {
+    this.stopText.setText(message)
+    this.tui.requestRender()
   }
 
   // 仅在模型消息开始后创建并挂载 Loader，避免空闲时占用界面布局。

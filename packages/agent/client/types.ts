@@ -3,6 +3,18 @@ import type { AgentMessage } from '../types'
 
 export type ClientProtocol = 'anthropic-messages' | 'openai-responses'
 
+export const REASONING_EFFORTS = [
+    'low',
+    'medium',
+    'high',
+    'xhigh',
+    'max'
+] as const
+
+export type ReasoningEffort = typeof REASONING_EFFORTS[number]
+
+export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'medium'
+
 export interface ClientProfile {
     id: string
     protocol: ClientProtocol
@@ -11,12 +23,16 @@ export interface ClientProfile {
     model: string
     contextWindow?: number
     maxOutputTokens?: number
+    reasoningEffort?: ReasoningEffort
 }
 
 export interface ModelClient {
     readonly id: string
     readonly model: string
     readonly contextWindow: number
+    readonly reasoningEffort: ReasoningEffort
+
+    setReasoningEffort(effort: ReasoningEffort): void
 
     sendMessages(
         messages: AgentMessage[],

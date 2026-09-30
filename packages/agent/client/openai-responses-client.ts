@@ -9,24 +9,42 @@ import type {
 import type { ToolDefinition } from '../../tool/base'
 import type { AgentMessage, MessageToolResult } from '../types'
 import { parseStreamingJson } from '../utils/json-parse'
-import type { ClientProfile, MessageYieldBlocks, ModelClient, YieldBlocks } from './types'
+import {
+  DEFAULT_REASONING_EFFORT,
+  type ClientProfile,
+  type MessageYieldBlocks,
+  type ModelClient,
+  type ReasoningEffort,
+  type YieldBlocks
+} from './types'
 
 class OpenAIResponsesClient implements ModelClient {
   public readonly id: string
   public readonly model: string
   public readonly contextWindow: number
   private readonly maxOutputTokens: number
+  private currentReasoningEffort: ReasoningEffort
   private client: OpenAI
+
+  public get reasoningEffort() {
+    return this.currentReasoningEffort
+  }
 
   constructor(profile: ClientProfile) {
     this.id = profile.id
     this.model = profile.model
     this.contextWindow = profile.contextWindow ?? 200_000
     this.maxOutputTokens = profile.maxOutputTokens ?? 4096
+    /** 未配置思考级别时统一使用中等级别。 */
+    this.currentReasoningEffort = profile.reasoningEffort ?? DEFAULT_REASONING_EFFORT
     this.client = new OpenAI({
       apiKey: profile.apiKey,
       baseURL: profile.baseURL
     })
+  }
+
+  public setReasoningEffort(effort: ReasoningEffort) {
+    this.currentReasoningEffort = effort
   }
 
   private formatToolResult(result: MessageToolResult): string {
@@ -138,7 +156,8 @@ class OpenAIResponsesClient implements ModelClient {
       tools: this.formatToolsToOpenAI(tools),
       include: ['reasoning.encrypted_content'],
       store: false,
-      stream: true
+      stream: true,
+      reasoning: { effort: this.currentReasoningEffort }
     },
       {
         signal

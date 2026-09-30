@@ -12,7 +12,13 @@ function createModelClient(profile: ClientProfile): ModelClient {
 }
 
 export {
-  createModelClient,
-  type ClientProfile,
-  type ModelClient
+  createModelClient
 }
+
+export {
+  DEFAULT_REASONING_EFFORT,
+  REASONING_EFFORTS,
+  type ClientProfile,
+  type ModelClient,
+  type ReasoningEffort
+} from './types'

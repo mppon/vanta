@@ -1,4 +1,10 @@
-import { Container, Editor, type EditorTheme } from "@earendil-works/pi-tui";
+import {
+  CombinedAutocompleteProvider,
+  Container,
+  Editor,
+  type EditorTheme,
+  type SlashCommand
+} from "@earendil-works/pi-tui";
 import { type TUI } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 
@@ -11,7 +17,7 @@ class EditorComponent extends Container {
     this.editor.focused = value
   }
 
-  constructor(tui: TUI, onSubmit: (text: string) => void) {
+  constructor(tui: TUI, onSubmit: (text: string) => void, commands: SlashCommand[] = []) {
     super()
     const editorTheme: EditorTheme = {
       borderColor: (text) => chalk.gray(text),
@@ -24,6 +30,9 @@ class EditorComponent extends Container {
       },
     };
     this.editor = new Editor(tui, editorTheme);
+    this.editor.setAutocompleteProvider(
+      new CombinedAutocompleteProvider(commands, process.cwd())
+    )
     this.editor.onSubmit = (text) => {
       onSubmit(text)
       this.editor.setText('')

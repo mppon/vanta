@@ -3,24 +3,42 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { ContentBlockParam, MessageParam, Tool, ToolResultBlockParam } from '@anthropic-ai/sdk/resources';
 import type { AgentMessage } from '../types';
 import { parseStreamingJson } from '../utils/json-parse'
-import type { ClientProfile, ModelClient, YieldBlocks, MessageYieldBlocks } from './types'
+import {
+  DEFAULT_REASONING_EFFORT,
+  type ClientProfile,
+  type MessageYieldBlocks,
+  type ModelClient,
+  type ReasoningEffort,
+  type YieldBlocks
+} from './types'
 
 class AnthropicClient implements ModelClient {
   public readonly id: string
   public readonly model: string
   public readonly contextWindow: number
   private readonly maxOutputTokens: number
+  private currentReasoningEffort: ReasoningEffort
   private client: Anthropic;
+
+  public get reasoningEffort() {
+    return this.currentReasoningEffort
+  }
 
   constructor(profile: ClientProfile) {
     this.id = profile.id
     this.model = profile.model
     this.contextWindow = profile.contextWindow ?? 200_000
     this.maxOutputTokens = profile.maxOutputTokens ?? 4096
+    /** 未配置思考级别时统一使用中等级别。 */
+    this.currentReasoningEffort = profile.reasoningEffort ?? DEFAULT_REASONING_EFFORT
     this.client = new Anthropic({
       apiKey: profile.apiKey,
       baseURL: profile.baseURL,
     })
+  }
+
+  public setReasoningEffort(effort: ReasoningEffort) {
+    this.currentReasoningEffort = effort
   }
 
   private formatMessagesToAnthropic(messages: AgentMessage[]): {
@@ -105,7 +123,8 @@ class AnthropicClient implements ModelClient {
       messages: api_messages,
       max_tokens: this.maxOutputTokens,
       tools: tools,
-      system
+      system,
+      output_config: { effort: this.currentReasoningEffort }
     },
       {
         signal
