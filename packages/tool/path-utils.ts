@@ -33,7 +33,8 @@ function normalizePath(input: string): string {
   return normalized
 }
 
-function resolveToCwd(filePath: string, cwd: string): string {
+/** 将路径解析到指定 cwd，并兼容 Pi 支持的路径写法。 */
+export function resolveToCwd(filePath: string, cwd: string): string {
   const normalized = normalizePath(filePath)
   const normalizedCwd = normalizePath(cwd)
   return isAbsolute(normalized)
