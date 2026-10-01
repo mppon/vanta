@@ -1,4 +1,5 @@
 import { BaseTool, type ToolExecutionContext, type ToolResult } from "./base"
+import { BashTool } from './bash'
 import { EditFileTool } from './edit'
 import { FindTool } from './find'
 import { GrepTool } from './grep'
@@ -87,6 +88,7 @@ class ToolManage {
 }
 
 export {
+  BashTool,
   EditFileTool,
   FindTool,
   GrepTool,

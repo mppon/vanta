@@ -14,7 +14,6 @@ import { join } from 'node:path'
 type ManagedToolName = 'fd' | 'rg'
 
 interface ManagedToolConfig {
-  displayName: string
   repository: string
   binaryName: string
   systemBinaryNames: string[]
@@ -28,7 +27,6 @@ const RETRYABLE_STATUS_CODES = new Set([408, 425, 429, 500, 502, 503, 504])
 
 const TOOL_CONFIGS: Record<ManagedToolName, ManagedToolConfig> = {
   fd: {
-    displayName: 'fd',
     repository: 'sharkdp/fd',
     binaryName: 'fd',
     systemBinaryNames: ['fd', 'fdfind'],
@@ -48,7 +46,6 @@ const TOOL_CONFIGS: Record<ManagedToolName, ManagedToolConfig> = {
     }
   },
   rg: {
-    displayName: 'ripgrep',
     repository: 'BurntSushi/ripgrep',
     binaryName: 'rg',
     systemBinaryNames: ['rg'],
@@ -72,7 +69,7 @@ const TOOL_CONFIGS: Record<ManagedToolName, ManagedToolConfig> = {
 }
 
 /** 获取 Vanta 管理的二进制文件目录。 */
-function getBinDirectory(): string {
+export function getManagedToolBinDirectory(): string {
   const agentDirectory = process.env.VANTA_CODING_AGENT_DIR
     ?? join(homedir(), '.vanta', 'agent')
   return join(agentDirectory, 'bin')
@@ -99,7 +96,7 @@ function commandExists(command: string): boolean {
 function getToolPath(tool: ManagedToolName): string | undefined {
   const config = TOOL_CONFIGS[tool]
   const binaryName = config.binaryName + (platform() === 'win32' ? '.exe' : '')
-  const managedPath = join(getBinDirectory(), binaryName)
+  const managedPath = join(getManagedToolBinDirectory(), binaryName)
   if (existsSync(managedPath)) return managedPath
   return config.systemBinaryNames.find(commandExists)
 }
@@ -252,7 +249,7 @@ async function downloadTool(tool: ManagedToolName): Promise<string> {
   const assetName = config.getAssetName(version, platform(), arch())
   if (!assetName) throw new Error(`Unsupported platform: ${platform()}/${arch()}`)
 
-  const binaryDirectory = getBinDirectory()
+  const binaryDirectory = getManagedToolBinDirectory()
   mkdirSync(binaryDirectory, { recursive: true })
   const archivePath = join(binaryDirectory, assetName)
   const binaryName = config.binaryName + (platform() === 'win32' ? '.exe' : '')

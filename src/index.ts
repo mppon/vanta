@@ -3,6 +3,7 @@
 import { VantaAgent } from '../packages/agent'
 import { createModelClient, type ClientProfile } from '../packages/agent/client'
 import {
+  BashTool,
   EditFileTool,
   FindTool,
   GrepTool,
@@ -18,12 +19,14 @@ import { buildSystemPrompt } from './prompt'
 dotenv.config({ quiet: true });
 
 const read = new ReadFileTool()
+const bash = new BashTool()
 const write = new WriteFileTool()
 const edit = new EditFileTool()
 const grep = new GrepTool()
 const find = new FindTool()
 const ls = new LsTool()
 const tool_manage = new ToolManage([
+  bash,
   read,
   write,
   edit,

@@ -52,11 +52,6 @@ export interface FindToolOptions {
 
 const DEFAULT_LIMIT = 1_000
 
-const defaultFindOperations: FindOperations = {
-  exists: pathExists,
-  glob: () => []
-}
-
 /** 使用 glob 模式查找文件，并返回相对搜索目录的路径。 */
 export class FindTool extends BaseTool<FindInput> {
   private readonly cwd: string
@@ -125,11 +120,10 @@ export class FindTool extends BaseTool<FindInput> {
         try {
           const searchPath = resolveToCwd(input.path || '.', this.cwd)
           const effectiveLimit = input.limit ?? DEFAULT_LIMIT
-          const operations = this.customOperations ?? defaultFindOperations
 
           // 提供自定义 glob 操作时不启动 fd，直接使用调用方的搜索后端。
-          if (this.customOperations?.glob) {
-            if (!(await operations.exists(searchPath))) {
+          if (this.customOperations) {
+            if (!(await this.customOperations.exists(searchPath))) {
               settle(() => reject(new Error(`Path not found: ${searchPath}`)))
               return
             }
@@ -138,7 +132,7 @@ export class FindTool extends BaseTool<FindInput> {
               return
             }
 
-            const results = await operations.glob(input.pattern, searchPath, {
+            const results = await this.customOperations.glob(input.pattern, searchPath, {
               ignore: ['**/node_modules/**', '**/.git/**'],
               limit: effectiveLimit
             })
