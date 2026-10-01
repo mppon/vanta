@@ -1,254 +1,177 @@
-import { promises as fs } from "node:fs";
-import path from "node:path";
-import { BaseTool, type ToolExecutionContext, type ToolResult } from "../base";
+import { readdir as fsReaddir, stat as fsStat } from 'node:fs/promises'
+import path from 'node:path'
+import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import { pathExists, resolveToCwd } from '../path-utils'
 import {
-  DEFAULT_MAX_OUTPUT_BYTES,
-  DEFAULT_TIMEOUT_MS,
-  abortFailure,
-  appendBoundedLine,
-  createOperationScope,
-  failure,
-  hasOnlyKeys,
-  isPlainObject,
-  mapSearchError,
-  resolveSearchPath,
-  throwIfAborted,
-  toPosixPath,
-  validPath,
-  validateCommonOptions,
-  type SearchToolOptions
-} from "../search-shared";
+  DEFAULT_MAX_BYTES,
+  formatSize,
+  truncateHead,
+  type TruncationResult
+} from '../truncate'
 
-interface LsInput {
-  path?: string;
-  include_hidden?: boolean;
-  max_entries?: number;
+export interface LsInput {
+  path?: string
+  limit?: number
 }
 
-interface LsToolOptions extends SearchToolOptions {
-  defaultMaxEntries?: number;
-  maxEntries?: number;
+export interface LsOperations {
+  exists: (absolutePath: string) => Promise<boolean> | boolean
+  stat: (absolutePath: string) => Promise<{ isDirectory: () => boolean }>
+    | { isDirectory: () => boolean }
+  readdir: (absolutePath: string) => Promise<string[]> | string[]
 }
 
-interface ListedEntry {
-  name: string;
-  relativePath: string;
-  kind: "directory" | "file" | "symlink" | "other";
-  size: number;
-  modifiedAt: string;
+export interface LsToolOptions {
+  cwd?: string
+  operations?: LsOperations
 }
 
-const DEFAULT_MAX_ENTRIES = 200;
-const MAX_ENTRIES = 2_000;
+const DEFAULT_LIMIT = 500
 
-/** 列出工作区目录的直接子项及其基础文件系统元数据。 */
+const defaultLsOperations: LsOperations = {
+  exists: pathExists,
+  stat: fsStat,
+  readdir: fsReaddir
+}
+
+/** 列出目录内容，目录名称以 `/` 结尾。 */
 export class LsTool extends BaseTool<LsInput> {
-  private readonly workspaceRoot: string;
-  private readonly timeoutMs: number;
-  private readonly maxOutputBytes: number;
-  private readonly defaultMaxEntries: number;
-  private readonly maxEntries: number;
+  private readonly cwd: string
+  private readonly operations: LsOperations
 
   readonly definition = {
-    name: "ls",
+    name: 'ls',
     description:
-      "列出工作区目录的直接子项，返回类型、字节数、修改时间和相对路径；不会跟随符号链接。",
+      `列出目录内容。结果按字母排序，目录以 / 结尾，并包含隐藏文件。输出最多 ${DEFAULT_LIMIT} 项或 ${DEFAULT_MAX_BYTES / 1024}KB，以先达到的限制为准。`,
     input_schema: {
-      type: "object",
+      type: 'object',
       properties: {
-        path: { type: "string", default: ".", description: "要列出的工作区目录" },
-        include_hidden: { type: "boolean", default: false },
-        max_entries: {
-          type: "integer",
-          minimum: 1,
-          maximum: MAX_ENTRIES,
-          default: DEFAULT_MAX_ENTRIES
+        path: {
+          type: 'string',
+          description: '要列出的目录，默认为当前目录'
+        },
+        limit: {
+          type: 'number',
+          description: `最多返回的条目数，默认 ${DEFAULT_LIMIT}`
         }
-      },
-      additionalProperties: false
+      }
     }
-  };
+  }
 
-  /** 初始化工作区、超时、最大条目数和最大输出字节数配置。 */
   constructor(options: LsToolOptions = {}) {
-    super();
-    this.workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    this.maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
-    this.defaultMaxEntries = options.defaultMaxEntries ?? DEFAULT_MAX_ENTRIES;
-    this.maxEntries = options.maxEntries ?? MAX_ENTRIES;
-    validateCommonOptions({
-      workspaceRoot: this.workspaceRoot,
-      timeoutMs: this.timeoutMs,
-      maxOutputBytes: this.maxOutputBytes
-    });
-    if (
-      !Number.isInteger(this.defaultMaxEntries)
-      || !Number.isInteger(this.maxEntries)
-      || this.defaultMaxEntries < 1
-      || this.maxEntries < this.defaultMaxEntries
-    ) {
-      throw new Error("Invalid LsTool options.");
-    }
+    super()
+    this.cwd = options.cwd ?? process.cwd()
+    this.operations = options.operations ?? defaultLsOperations
   }
 
-  /** 校验输入并在安全解析目录后执行单层列表操作。 */
-  async execute(input: LsInput, context: ToolExecutionContext = {}): Promise<ToolResult> {
-    const validationError = this.validateInput(input);
-    if (validationError) return validationError;
-    const scope = createOperationScope(context.signal, this.timeoutMs);
+  execute(input: LsInput, context: ToolExecutionContext = {}): Promise<ToolResult> {
+    const signal = context.signal
 
-    try {
-      if (scope.signal.aborted) return abortFailure(scope.didTimeOut());
-      const target = await resolveSearchPath(
-        this.workspaceRoot,
-        input.path ?? ".",
-        new Set(["directory"])
-      );
-      const result = await this.listDirectory(
-        input,
-        target.workspaceRoot,
-        target.absolutePath,
-        target.relativePath,
-        scope.signal
-      );
-      if (scope.signal.aborted) return abortFailure(scope.didTimeOut());
-      return result;
-    } catch (error) {
-      if (scope.signal.aborted) return abortFailure(scope.didTimeOut());
-      return mapSearchError(error);
-    } finally {
-      scope.dispose();
-    }
-  }
+    return new Promise<ToolResult>((resolve, reject) => {
+      // 调用开始前先处理已经取消的请求。
+      if (signal?.aborted) {
+        reject(new Error('Operation aborted'))
+        return
+      }
 
-  /**
-   * 流式读取目录项，通过 lstat 获取不跟随链接的元数据，隐藏受保护条目，
-   * 排序后在条目数和输出字节预算内生成列表结果。
-   */
-  private async listDirectory(
-    input: LsInput,
-    workspaceRoot: string,
-    directoryPath: string,
-    relativeDirectory: string,
-    signal: AbortSignal
-  ): Promise<ToolResult> {
-    const maxEntries = input.max_entries ?? this.defaultMaxEntries;
-    const entries: ListedEntry[] = [];
-    let protectedEntriesSkipped = 0;
-    let inaccessibleEntriesSkipped = 0;
-    let hasMoreEntries = false;
-    const handle = await fs.opendir(directoryPath);
-    try {
-      for await (const entry of handle) {
-        throwIfAborted(signal);
-        if (entry.name === ".git") {
-          protectedEntriesSkipped += 1;
-          continue;
-        }
-        if (input.include_hidden !== true && entry.name.startsWith(".")) continue;
-        if (entries.length >= maxEntries) {
-          hasMoreEntries = true;
-          break;
-        }
+      // 执行期间收到取消信号时，按照 Pi 的行为直接拒绝当前调用。
+      const onAbort = () => reject(new Error('Operation aborted'))
+      signal?.addEventListener('abort', onAbort, { once: true })
 
-        const absolutePath = path.join(directoryPath, entry.name);
+      void (async () => {
         try {
-          const stat = await fs.lstat(absolutePath);
-          const kind = stat.isSymbolicLink()
-            ? "symlink"
-            : stat.isDirectory()
-              ? "directory"
-              : stat.isFile()
-                ? "file"
-                : "other";
-          entries.push({
-            name: entry.name,
-            relativePath: path.relative(workspaceRoot, absolutePath),
-            kind,
-            size: stat.size,
-            modifiedAt: stat.mtime.toISOString()
-          });
-        } catch (error) {
-          const code = (error as NodeJS.ErrnoException).code;
-          if (code === "EACCES" || code === "EPERM" || code === "ENOENT") {
-            inaccessibleEntriesSkipped += 1;
-            continue;
+          // 将默认路径 `.` 或调用方路径解析到 cwd。
+          const directoryPath = resolveToCwd(input.path || '.', this.cwd)
+          const effectiveLimit = input.limit ?? DEFAULT_LIMIT
+
+          // 先确认路径存在。
+          if (!(await this.operations.exists(directoryPath))) {
+            reject(new Error(`Path not found: ${directoryPath}`))
+            return
           }
-          throw error;
+
+          // 再确认目标是目录。
+          const directoryStat = await this.operations.stat(directoryPath)
+          if (!directoryStat.isDirectory()) {
+            reject(new Error(`Not a directory: ${directoryPath}`))
+            return
+          }
+
+          // 读取直接子项，并将读取失败转换为 Pi 的错误提示。
+          let entries: string[]
+          try {
+            entries = await this.operations.readdir(directoryPath)
+          } catch (error: any) {
+            reject(new Error(`Cannot read directory: ${error.message}`))
+            return
+          }
+
+          // 按不区分大小写的字母顺序排序，隐藏文件也保留在结果中。
+          entries.sort((left, right) =>
+            left.toLowerCase().localeCompare(right.toLowerCase()))
+
+          // 逐项检查类型；目录追加 `/`，无法 stat 的条目直接跳过。
+          const results: string[] = []
+          let entryLimitReached = false
+          for (const entry of entries) {
+            if (results.length >= effectiveLimit) {
+              entryLimitReached = true
+              break
+            }
+
+            const fullPath = path.join(directoryPath, entry)
+            let suffix = ''
+            try {
+              const entryStat = await this.operations.stat(fullPath)
+              if (entryStat.isDirectory()) suffix = '/'
+            } catch {
+              continue
+            }
+            results.push(entry + suffix)
+          }
+
+          signal?.removeEventListener('abort', onAbort)
+
+          if (results.length === 0) {
+            resolve({ success: true, content: '(empty directory)' })
+            return
+          }
+
+          // 条目数已经单独限制，因此这里只应用 Pi 的 50KB 字节截断。
+          const truncation = truncateHead(results.join('\n'), {
+            maxLines: Number.MAX_SAFE_INTEGER
+          })
+          let output = truncation.content
+          const metadata: {
+            entryLimitReached?: number
+            truncation?: TruncationResult
+          } = {}
+          const notices: string[] = []
+
+          if (entryLimitReached) {
+            notices.push(
+              `${effectiveLimit} entries limit reached. Use limit=${effectiveLimit * 2} for more`
+            )
+            metadata.entryLimitReached = effectiveLimit
+          }
+          if (truncation.truncated) {
+            notices.push(`${formatSize(DEFAULT_MAX_BYTES)} limit reached`)
+            metadata.truncation = truncation
+          }
+          if (notices.length > 0) {
+            output += `\n\n[${notices.join('. ')}]`
+          }
+
+          resolve({
+            success: true,
+            content: output,
+            ...(Object.keys(metadata).length > 0 ? { metadata } : {})
+          })
+        } catch (error) {
+          signal?.removeEventListener('abort', onAbort)
+          reject(error)
         }
-      }
-    } finally {
-      await handle.close().catch(() => undefined);
-    }
-
-    entries.sort((left, right) => {
-      if (left.kind === "directory" && right.kind !== "directory") return -1;
-      if (left.kind !== "directory" && right.kind === "directory") return 1;
-      return left.name.localeCompare(right.name);
-    });
-
-    const output: string[] = [];
-    let outputBytes = 0;
-    let outputTruncated = false;
-    for (const entry of entries) {
-      const marker = entry.kind === "directory"
-        ? "d"
-        : entry.kind === "file"
-          ? "f"
-          : entry.kind === "symlink"
-            ? "l"
-            : "o";
-      const size = entry.kind === "directory" ? "-" : String(entry.size);
-      const suffix = entry.kind === "directory" ? "/" : "";
-      const rendered = [
-        marker,
-        size,
-        entry.modifiedAt,
-        `${toPosixPath(entry.relativePath)}${suffix}`
-      ].join("\t");
-      const appended = appendBoundedLine(output, rendered, outputBytes, this.maxOutputBytes);
-      if (!appended.appended) {
-        outputTruncated = true;
-        break;
-      }
-      outputBytes = appended.bytes;
-    }
-
-    return {
-      success: true,
-      content: output.length > 0 ? output.join("\n") : "Directory is empty.",
-      metadata: {
-        path: relativeDirectory,
-        result_count: output.length,
-        discovered_entries: entries.length,
-        protected_entries_skipped: protectedEntriesSkipped,
-        inaccessible_entries_skipped: inaccessibleEntriesSkipped,
-        truncated: hasMoreEntries || outputTruncated
-      }
-    };
-  }
-
-  /** 对 ls 的字段白名单、路径、隐藏文件开关和最大条目数执行运行时校验。 */
-  private validateInput(input: LsInput): ToolResult | undefined {
-    if (!isPlainObject(input) || !hasOnlyKeys(input, ["path", "include_hidden", "max_entries"])) {
-      return failure("INVALID_INPUT", "Input must be an object with supported properties only.");
-    }
-    if (input.path !== undefined && !validPath(input.path)) {
-      return failure("INVALID_INPUT", "path must be a non-empty workspace path.");
-    }
-    if (input.include_hidden !== undefined && typeof input.include_hidden !== "boolean") {
-      return failure("INVALID_INPUT", "include_hidden must be a boolean.");
-    }
-    if (
-      input.max_entries !== undefined
-      && (typeof input.max_entries !== "number"
-        || !Number.isInteger(input.max_entries)
-        || input.max_entries < 1
-        || input.max_entries > this.maxEntries)
-    ) {
-      return failure("INVALID_INPUT", `max_entries must be between 1 and ${this.maxEntries}.`);
-    }
-    return undefined;
+      })()
+    })
   }
 }

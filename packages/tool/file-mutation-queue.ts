@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 const fileMutationQueues = new Map<string, Promise<void>>()
 let registrationQueue = Promise.resolve()
 
+/** 判断文件系统异常是否表示目标路径或其中间目录不存在。 */
 function isMissingPathError(error: unknown): boolean {
   return typeof error === 'object'
     && error !== null
@@ -11,6 +12,7 @@ function isMissingPathError(error: unknown): boolean {
     && (error.code === 'ENOENT' || error.code === 'ENOTDIR')
 }
 
+/** 获取文件修改队列使用的规范键；已有路径优先使用真实路径。 */
 async function getMutationQueueKey(filePath: string): Promise<string> {
   const resolvedPath = resolve(filePath)
   try {

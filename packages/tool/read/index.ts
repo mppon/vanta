@@ -8,7 +8,7 @@ import {
   formatSize,
   truncateHead,
   type TruncationResult
-} from './truncate'
+} from '../truncate'
 
 export interface ReadFileInput {
   path: string

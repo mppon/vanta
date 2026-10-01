@@ -32,6 +32,7 @@ export interface FuzzyMatchResult {
   contentForReplacement: string
 }
 
+/** 检测文本优先使用的换行符风格；无法判断时返回 LF。 */
 export function detectLineEnding(content: string): '\r\n' | '\n' {
   const crlfIndex = content.indexOf('\r\n')
   const lfIndex = content.indexOf('\n')
@@ -39,10 +40,12 @@ export function detectLineEnding(content: string): '\r\n' | '\n' {
   return crlfIndex < lfIndex ? '\r\n' : '\n'
 }
 
+/** 将 CRLF 和单独的 CR 换行统一转换为 LF。 */
 export function normalizeToLF(text: string): string {
   return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
 }
 
+/** 将 LF 文本恢复为指定的换行符风格。 */
 export function restoreLineEndings(text: string, ending: '\r\n' | '\n'): string {
   return ending === '\r\n' ? text.replace(/\n/g, '\r\n') : text
 }
@@ -60,10 +63,12 @@ export function normalizeForFuzzyMatch(text: string): string {
     .replace(/[\u00A0\u2002-\u200A\u202F\u205F\u3000]/g, ' ')
 }
 
+/** 拆分文本并保留每一行原有的换行符。 */
 function splitLinesWithEndings(content: string): string[] {
   return content.match(/[^\n]*\n|[^\n]+/g) ?? []
 }
 
+/** 计算每一行在完整文本中的起止字符偏移。 */
 function getLineSpans(content: string): LineSpan[] {
   let offset = 0
   return splitLinesWithEndings(content).map(line => {
@@ -73,6 +78,7 @@ function getLineSpans(content: string): LineSpan[] {
   })
 }
 
+/** 将替换字符范围换算为其覆盖的行范围。 */
 function getReplacementLineRange(
   lines: LineSpan[],
   replacement: TextReplacement
@@ -103,6 +109,7 @@ function getReplacementLineRange(
   return { startLine, endLine: endLine + 1 }
 }
 
+/** 从后向前应用替换，避免前面的修改影响后续字符偏移。 */
 function applyReplacements(
   content: string,
   replacements: TextReplacement[],
@@ -202,12 +209,14 @@ export function fuzzyFindText(content: string, oldText: string): FuzzyMatchResul
   }
 }
 
+/** 按模糊匹配的规范化规则统计目标文本出现次数。 */
 function countOccurrences(content: string, oldText: string): number {
   const fuzzyContent = normalizeForFuzzyMatch(content)
   const fuzzyOldText = normalizeForFuzzyMatch(oldText)
   return fuzzyContent.split(fuzzyOldText).length - 1
 }
 
+/** 构造 oldText 未找到时的单项或多项编辑错误。 */
 function getNotFoundError(path: string, editIndex: number, totalEdits: number): Error {
   if (totalEdits === 1) {
     return new Error(
@@ -219,6 +228,7 @@ function getNotFoundError(path: string, editIndex: number, totalEdits: number): 
   )
 }
 
+/** 构造 oldText 出现多次、无法唯一定位时的错误。 */
 function getDuplicateError(
   path: string,
   editIndex: number,
@@ -235,11 +245,13 @@ function getDuplicateError(
   )
 }
 
+/** 构造 oldText 为空时的单项或多项编辑错误。 */
 function getEmptyOldTextError(path: string, editIndex: number, totalEdits: number): Error {
   if (totalEdits === 1) return new Error(`oldText must not be empty in ${path}.`)
   return new Error(`edits[${editIndex}].oldText must not be empty in ${path}.`)
 }
 
+/** 构造替换前后内容完全一致时的错误。 */
 function getNoChangeError(path: string, totalEdits: number): Error {
   if (totalEdits === 1) {
     return new Error(

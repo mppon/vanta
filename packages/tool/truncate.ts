@@ -20,6 +20,7 @@ export interface TruncationOptions {
   maxBytes?: number
 }
 
+/** 按截断统计口径拆分行，不把末尾换行额外计算为空行。 */
 function splitLinesForCounting(content: string): string[] {
   if (content.length === 0) return []
   const lines = content.split('\n')
@@ -27,12 +28,17 @@ function splitLinesForCounting(content: string): string[] {
   return lines
 }
 
+/** 将字节数格式化为紧凑、易读的 B、KB 或 MB 文本。 */
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`
 }
 
+/**
+ * 从内容头部保留同时满足行数和 UTF-8 字节数限制的完整行。
+ * 首行本身超过字节限制时返回空内容，并通过结果字段标记该情况。
+ */
 export function truncateHead(
   content: string,
   options: TruncationOptions = {}
