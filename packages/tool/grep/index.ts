@@ -1,334 +1,348 @@
-import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
-import path from "node:path";
-import { BaseTool, type ToolExecutionContext, type ToolResult } from "../base";
+import { spawn } from 'node:child_process'
+import { readFile as fsReadFile, stat as fsStat } from 'node:fs/promises'
+import path from 'node:path'
+import { createInterface } from 'node:readline'
+import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import { resolveToCwd } from '../path-utils'
+import { ensureRipgrep } from '../managed-tool-manager'
 import {
-  DEFAULT_MAX_OUTPUT_BYTES,
-  DEFAULT_TIMEOUT_MS,
-  abortFailure,
-  appendBoundedLine,
-  createOperationScope,
-  failure,
-  hasOnlyKeys,
-  isPlainObject,
-  mapSearchError,
-  resolveSearchPath,
-  toPosixPath,
-  truncateUtf8,
-  validPath,
-  validateCommonOptions,
-  type SearchToolOptions
-} from "../search-shared";
+  DEFAULT_MAX_BYTES,
+  formatSize,
+  GREP_MAX_LINE_LENGTH,
+  truncateHead,
+  truncateLine,
+  type TruncationResult
+} from '../truncate'
 
-interface GrepInput {
-  pattern: string;
-  path?: string;
-  literal?: boolean;
-  case_sensitive?: boolean;
-  include_hidden?: boolean;
-  include_ignored?: boolean;
-  include?: string[];
-  exclude?: string[];
-  max_results?: number;
+export interface GrepInput {
+  pattern: string
+  path?: string
+  glob?: string
+  ignoreCase?: boolean
+  literal?: boolean
+  context?: number
+  limit?: number
 }
 
-interface GrepToolOptions extends SearchToolOptions {
-  rgPath?: string;
-  maxFileBytes?: number;
-  defaultMaxResults?: number;
-  maxResults?: number;
+export interface GrepOperations {
+  isDirectory: (absolutePath: string) => Promise<boolean> | boolean
+  readFile: (absolutePath: string) => Promise<string> | string
 }
 
-interface RipgrepMatch {
-  type?: string;
-  data?: {
-    path?: { text?: string };
-    lines?: { text?: string };
-    line_number?: number;
-    submatches?: Array<{ start?: number }>;
-  };
+export interface GrepToolOptions {
+  cwd?: string
+  operations?: GrepOperations
 }
 
-const MAX_PATTERN_LENGTH = 4_096;
-const MAX_GLOB_LENGTH = 256;
-const MAX_GLOBS = 32;
-const DEFAULT_MAX_RESULTS = 100;
-const MAX_RESULTS = 1_000;
-const DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
-const PREVIEW_BYTES = 1_024;
+interface GrepMatch {
+  filePath: string
+  lineNumber: number
+  lineText?: string
+}
 
-/** 使用 ripgrep 在工作区内执行受约束的内容搜索。 */
+const DEFAULT_LIMIT = 100
+
+const defaultGrepOperations: GrepOperations = {
+  isDirectory: async filePath => (await fsStat(filePath)).isDirectory(),
+  readFile: filePath => fsReadFile(filePath, 'utf-8')
+}
+
+/** 使用 ripgrep 搜索文件内容，并返回路径、行号和匹配行。 */
 export class GrepTool extends BaseTool<GrepInput> {
-  private readonly workspaceRoot: string;
-  private readonly timeoutMs: number;
-  private readonly maxOutputBytes: number;
-  private readonly rgPath: string;
-  private readonly maxFileBytes: number;
-  private readonly defaultMaxResults: number;
-  private readonly maxResults: number;
+  private readonly cwd: string
+  private readonly customOperations?: GrepOperations
 
   readonly definition = {
-    name: "grep",
+    name: 'grep',
     description:
-      "在工作区文本文件中搜索内容。默认使用 ripgrep 正则语法并遵循忽略文件；支持固定字符串、glob、大小写和结果上限。",
+      `搜索文件内容并返回匹配路径和行号，遵循 .gitignore。输出最多 ${DEFAULT_LIMIT} 个匹配或 ${DEFAULT_MAX_BYTES / 1024}KB；超过 ${GREP_MAX_LINE_LENGTH} 字符的单行会被截断。`,
     input_schema: {
-      type: "object",
+      type: 'object',
       properties: {
         pattern: {
-          type: "string",
-          minLength: 1,
-          maxLength: MAX_PATTERN_LENGTH,
-          description: "搜索表达式；默认按 ripgrep 正则解析"
+          type: 'string',
+          description: '搜索表达式，可以是正则表达式或普通文本'
         },
-        path: { type: "string", default: ".", description: "搜索起点，默认工作区根目录" },
-        literal: { type: "boolean", default: false, description: "将 pattern 视为固定字符串" },
-        case_sensitive: { type: "boolean", default: true },
-        include_hidden: { type: "boolean", default: false },
-        include_ignored: { type: "boolean", default: false },
-        include: {
-          type: "array",
-          maxItems: MAX_GLOBS,
-          items: { type: "string", minLength: 1, maxLength: MAX_GLOB_LENGTH },
-          description: "只搜索匹配这些 glob 的路径"
+        path: {
+          type: 'string',
+          description: '搜索目录或文件，默认为当前目录'
         },
-        exclude: {
-          type: "array",
-          maxItems: MAX_GLOBS,
-          items: { type: "string", minLength: 1, maxLength: MAX_GLOB_LENGTH },
-          description: "排除匹配这些 glob 的路径"
+        glob: {
+          type: 'string',
+          description: "文件 glob 过滤条件，例如 '*.ts' 或 '**/*.spec.ts'"
         },
-        max_results: {
-          type: "integer",
-          minimum: 1,
-          maximum: MAX_RESULTS,
-          default: DEFAULT_MAX_RESULTS
+        ignoreCase: {
+          type: 'boolean',
+          description: '是否忽略大小写，默认 false'
+        },
+        literal: {
+          type: 'boolean',
+          description: '是否将 pattern 作为普通字符串而不是正则表达式，默认 false'
+        },
+        context: {
+          type: 'number',
+          description: '每个匹配前后展示的上下文行数，默认 0'
+        },
+        limit: {
+          type: 'number',
+          description: `最多返回的匹配数，默认 ${DEFAULT_LIMIT}`
         }
       },
-      required: ["pattern"],
-      additionalProperties: false
+      required: ['pattern']
     }
-  };
+  }
 
-  /** 初始化工作区路径、ripgrep 可执行文件位置以及各项资源上限。 */
   constructor(options: GrepToolOptions = {}) {
-    super();
-    this.workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    this.maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
-    this.rgPath = options.rgPath ?? "rg";
-    this.maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
-    this.defaultMaxResults = options.defaultMaxResults ?? DEFAULT_MAX_RESULTS;
-    this.maxResults = options.maxResults ?? MAX_RESULTS;
-    validateCommonOptions({
-      workspaceRoot: this.workspaceRoot,
-      timeoutMs: this.timeoutMs,
-      maxOutputBytes: this.maxOutputBytes
-    });
-    if (
-      this.rgPath.length === 0
-      || !Number.isInteger(this.maxFileBytes)
-      || this.maxFileBytes < 1
-      || !Number.isInteger(this.defaultMaxResults)
-      || !Number.isInteger(this.maxResults)
-      || this.defaultMaxResults < 1
-      || this.maxResults < this.defaultMaxResults
-    ) {
-      throw new Error("Invalid GrepTool options.");
-    }
+    super()
+    this.cwd = options.cwd ?? process.cwd()
+    this.customOperations = options.operations
   }
 
-  /** 校验输入、建立取消与超时作用域，并在安全解析搜索起点后执行搜索。 */
-  async execute(input: GrepInput, context: ToolExecutionContext = {}): Promise<ToolResult> {
-    const validationError = this.validateInput(input);
-    if (validationError) return validationError;
+  execute(input: GrepInput, context: ToolExecutionContext = {}): Promise<ToolResult> {
+    const signal = context.signal
 
-    const scope = createOperationScope(context.signal, this.timeoutMs);
-    try {
-      if (scope.signal.aborted) return abortFailure(scope.didTimeOut());
-      const target = await resolveSearchPath(
-        this.workspaceRoot,
-        input.path ?? ".",
-        new Set(["file", "directory"])
-      );
-      if (scope.signal.aborted) return abortFailure(scope.didTimeOut());
-      return await this.runRipgrep(input, target.workspaceRoot, target.relativePath, scope);
-    } catch (error) {
-      if (scope.signal.aborted) return abortFailure(scope.didTimeOut());
-      return mapSearchError(error);
-    } finally {
-      scope.dispose();
-    }
-  }
-
-  /**
-   * 通过参数数组启动 ripgrep、解析 JSON 事件流，并在结果数或输出字节达到上限时
-   * 终止子进程，最终返回稳定的匹配行和统计信息。
-   */
-  private async runRipgrep(
-    input: GrepInput,
-    workspaceRoot: string,
-    relativeTarget: string,
-    scope: ReturnType<typeof createOperationScope>
-  ): Promise<ToolResult> {
-    const maxResults = input.max_results ?? this.defaultMaxResults;
-    const args = [
-      "--json",
-      "--color", "never",
-      "--line-number",
-      "--column",
-      "--max-filesize", String(this.maxFileBytes),
-      input.case_sensitive === false ? "--ignore-case" : "--case-sensitive"
-    ];
-    if (input.literal === true) args.push("--fixed-strings");
-    if (input.include_hidden === true) args.push("--hidden");
-    if (input.include_ignored === true) args.push("--no-ignore");
-    args.push("--glob", "!**/.git/**");
-    for (const glob of input.include ?? []) args.push("--glob", glob);
-    for (const glob of input.exclude ?? []) args.push("--glob", `!${glob}`);
-    args.push("--", input.pattern, relativeTarget);
-
-    const child = spawn(this.rgPath, args, {
-      cwd: workspaceRoot,
-      shell: false,
-      stdio: ["ignore", "pipe", "pipe"]
-    });
-    const output: string[] = [];
-    let outputBytes = 0;
-    let matchCount = 0;
-    let scannedFiles = 0;
-    let truncated = false;
-    let stderr = "";
-    let spawnError: NodeJS.ErrnoException | undefined;
-
-    /** 标记结果被截断并停止仍在运行的 ripgrep 子进程。 */
-    const stopForLimit = () => {
-      truncated = true;
-      child.kill("SIGTERM");
-    };
-    const reader = createInterface({ input: child.stdout, crlfDelay: Infinity });
-    reader.on("line", line => {
-      if (truncated) return;
-      let event: RipgrepMatch;
-      try {
-        event = JSON.parse(line) as RipgrepMatch;
-      } catch {
-        return;
+    return new Promise<ToolResult>((resolve, reject) => {
+      // 调用开始前先处理已经取消的请求。
+      if (signal?.aborted) {
+        reject(new Error('Operation aborted'))
+        return
       }
-      if (event.type === "begin") {
-        scannedFiles += 1;
-        return;
-      }
-      if (event.type !== "match") return;
-      const eventPath = event.data?.path?.text;
-      const lineNumber = event.data?.line_number;
-      const lineText = event.data?.lines?.text;
-      if (eventPath === undefined || lineNumber === undefined || lineText === undefined) return;
-      const column = (event.data?.submatches?.[0]?.start ?? 0) + 1;
-      const relativePath = toPosixPath(path.relative(workspaceRoot, path.resolve(workspaceRoot, eventPath)));
-      const preview = truncateUtf8(lineText.replace(/[\r\n]+$/, ""), PREVIEW_BYTES);
-      const rendered = `${relativePath}:${lineNumber}:${column}: ${preview}`;
-      const appended = appendBoundedLine(output, rendered, outputBytes, this.maxOutputBytes);
-      if (!appended.appended) {
-        stopForLimit();
-        return;
-      }
-      outputBytes = appended.bytes;
-      matchCount += 1;
-      if (matchCount >= maxResults) stopForLimit();
-    });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", chunk => {
-      if (stderr.length < 8_192) stderr += String(chunk).slice(0, 8_192 - stderr.length);
-    });
-    /** 将工具取消信号传递给 ripgrep 子进程。 */
-    const cancelChild = () => child.kill("SIGTERM");
-    scope.signal.addEventListener("abort", cancelChild, { once: true });
 
-    const exitCode = await new Promise<number | null>(resolve => {
-      child.once("error", error => {
-        spawnError = error;
-      });
-      child.once("close", code => resolve(code));
-    });
-    scope.signal.removeEventListener("abort", cancelChild);
-    reader.close();
+      let settled = false
+      /** 确保子进程的 error、close 和外层异常只结算一次 Promise。 */
+      const settle = (operation: () => void): void => {
+        if (settled) return
+        settled = true
+        operation()
+      }
 
-    if (scope.signal.aborted) return abortFailure(scope.didTimeOut());
-    if (spawnError) {
-      if (spawnError.code === "ENOENT") {
-        return failure(
-          "DEPENDENCY_MISSING",
-          "The grep tool requires the ripgrep (rg) executable."
-        );
-      }
-      return failure("SEARCH_FAILED", "The grep process could not be started.", true);
-    }
-    if (!truncated && exitCode !== 0 && exitCode !== 1) {
-      const invalidPattern = exitCode === 2
-        && /regex|pattern|glob|parse error|unclosed|invalid/i.test(stderr);
-      return invalidPattern
-        ? failure("INVALID_PATTERN", "The grep pattern or glob is invalid.")
-        : failure("SEARCH_FAILED", "The grep process failed.", true);
-    }
+      void (async () => {
+        try {
+          // 优先使用已有 ripgrep，缺失时尝试下载 Pi 同样使用的工具。
+          const ripgrepPath = await ensureRipgrep()
+          if (!ripgrepPath) {
+            settle(() => reject(
+              new Error('ripgrep (rg) is not available and could not be downloaded')
+            ))
+            return
+          }
 
-    return {
-      success: true,
-      content: output.length > 0 ? output.join("\n") : "No matches found.",
-      metadata: {
-        path: relativeTarget,
-        result_count: matchCount,
-        scanned_files: scannedFiles,
-        truncated,
-        engine: "ripgrep"
-      }
-    };
-  }
+          const searchPath = resolveToCwd(input.path || '.', this.cwd)
+          const operations = this.customOperations ?? defaultGrepOperations
+          let isDirectory: boolean
+          try {
+            isDirectory = await operations.isDirectory(searchPath)
+          } catch {
+            settle(() => reject(new Error(`Path not found: ${searchPath}`)))
+            return
+          }
 
-  /** 对 grep 的运行时输入执行白名单字段、类型、长度和数量上限校验。 */
-  private validateInput(input: GrepInput): ToolResult | undefined {
-    if (!isPlainObject(input) || !hasOnlyKeys(input, [
-      "pattern", "path", "literal", "case_sensitive", "include_hidden", "include_ignored",
-      "include", "exclude", "max_results"
-    ])) {
-      return failure("INVALID_INPUT", "Input must be an object with supported properties only.");
-    }
-    if (
-      typeof input.pattern !== "string"
-      || input.pattern.length === 0
-      || input.pattern.length > MAX_PATTERN_LENGTH
-      || input.pattern.includes("\0")
-    ) {
-      return failure("INVALID_INPUT", "pattern must be a non-empty search expression.");
-    }
-    if (input.path !== undefined && !validPath(input.path)) {
-      return failure("INVALID_INPUT", "path must be a non-empty workspace path.");
-    }
-    for (const key of ["literal", "case_sensitive", "include_hidden", "include_ignored"] as const) {
-      if (input[key] !== undefined && typeof input[key] !== "boolean") {
-        return failure("INVALID_INPUT", `${key} must be a boolean.`);
-      }
-    }
-    for (const key of ["include", "exclude"] as const) {
-      const globs = input[key];
-      if (globs !== undefined && (
-        !Array.isArray(globs)
-        || globs.length > MAX_GLOBS
-        || globs.some(glob => typeof glob !== "string"
-          || glob.length === 0
-          || glob.length > MAX_GLOB_LENGTH
-          || glob.includes("\0"))
-      )) {
-        return failure("INVALID_INPUT", `${key} must contain at most ${MAX_GLOBS} valid globs.`);
-      }
-    }
-    if (
-      input.max_results !== undefined
-      && (!Number.isInteger(input.max_results)
-        || input.max_results < 1
-        || input.max_results > this.maxResults)
-    ) {
-      return failure("INVALID_INPUT", `max_results must be between 1 and ${this.maxResults}.`);
-    }
-    return undefined;
+          const contextValue = input.context && input.context > 0 ? input.context : 0
+          const effectiveLimit = Math.max(1, input.limit ?? DEFAULT_LIMIT)
+
+          /** 将 ripgrep 路径格式化为相对搜索目录的 POSIX 路径或文件名。 */
+          const formatPath = (filePath: string): string => {
+            if (isDirectory) {
+              const relativePath = path.relative(searchPath, filePath)
+              if (relativePath && !relativePath.startsWith('..')) {
+                return relativePath.replace(/\\/g, '/')
+              }
+            }
+            return path.basename(filePath)
+          }
+
+          const fileCache = new Map<string, string[]>()
+          /** 读取并缓存上下文行；读取失败时返回空数组。 */
+          const getFileLines = async (filePath: string): Promise<string[]> => {
+            let lines = fileCache.get(filePath)
+            if (!lines) {
+              try {
+                const content = await operations.readFile(filePath)
+                lines = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
+              } catch {
+                lines = []
+              }
+              fileCache.set(filePath, lines)
+            }
+            return lines
+          }
+
+          const args = ['--json', '--line-number', '--color=never', '--hidden']
+          if (input.ignoreCase) args.push('--ignore-case')
+          if (input.literal) args.push('--fixed-strings')
+          if (input.glob) args.push('--glob', input.glob)
+          args.push('--', input.pattern, searchPath)
+
+          // 启动 ripgrep 并逐行解析 JSON 事件，达到匹配上限时提前终止。
+          const child = spawn(ripgrepPath, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+          const lineReader = createInterface({ input: child.stdout })
+          let stderr = ''
+          let matchCount = 0
+          let matchLimitReached = false
+          let linesTruncated = false
+          let aborted = false
+          let killedDueToLimit = false
+          const outputLines: string[] = []
+          const matches: GrepMatch[] = []
+
+          /** 关闭行读取器并移除取消监听。 */
+          const cleanup = (): void => {
+            lineReader.close()
+            signal?.removeEventListener('abort', onAbort)
+          }
+
+          /** 停止 ripgrep，并记录是否因为达到匹配上限。 */
+          const stopChild = (dueToLimit = false): void => {
+            if (!child.killed) {
+              killedDueToLimit = dueToLimit
+              child.kill()
+            }
+          }
+
+          /** 将工具取消信号传递给 ripgrep 子进程。 */
+          const onAbort = (): void => {
+            aborted = true
+            stopChild()
+          }
+
+          signal?.addEventListener('abort', onAbort, { once: true })
+          child.stderr.on('data', chunk => {
+            stderr += chunk.toString()
+          })
+
+          /** 读取匹配行的上下文，并按 grep 输出格式生成一个结果块。 */
+          const formatBlock = async (
+            filePath: string,
+            lineNumber: number
+          ): Promise<string[]> => {
+            const relativePath = formatPath(filePath)
+            const lines = await getFileLines(filePath)
+            if (!lines.length) {
+              return [`${relativePath}:${lineNumber}: (unable to read file)`]
+            }
+
+            const block: string[] = []
+            const start = contextValue > 0
+              ? Math.max(1, lineNumber - contextValue)
+              : lineNumber
+            const end = contextValue > 0
+              ? Math.min(lines.length, lineNumber + contextValue)
+              : lineNumber
+            for (let current = start; current <= end; current += 1) {
+              const lineText = lines[current - 1] ?? ''
+              const sanitized = lineText.replace(/\r/g, '')
+              const { text, wasTruncated } = truncateLine(sanitized)
+              if (wasTruncated) linesTruncated = true
+              if (current === lineNumber) {
+                block.push(`${relativePath}:${current}: ${text}`)
+              } else {
+                block.push(`${relativePath}-${current}- ${text}`)
+              }
+            }
+            return block
+          }
+
+          // 先流式收集匹配，等 ripgrep 退出后再异步读取上下文。
+          lineReader.on('line', line => {
+            if (!line.trim() || matchCount >= effectiveLimit) return
+            let event: any
+            try {
+              event = JSON.parse(line)
+            } catch {
+              return
+            }
+            if (event.type !== 'match') return
+
+            matchCount += 1
+            const filePath = event.data?.path?.text
+            const lineNumber = event.data?.line_number
+            const lineText = event.data?.lines?.text
+            if (filePath && typeof lineNumber === 'number') {
+              matches.push({ filePath, lineNumber, lineText })
+            }
+            if (matchCount >= effectiveLimit) {
+              matchLimitReached = true
+              stopChild(true)
+            }
+          })
+
+          child.on('error', error => {
+            cleanup()
+            settle(() => reject(new Error(`Failed to run ripgrep: ${error.message}`)))
+          })
+
+          child.on('close', async code => {
+            cleanup()
+            if (aborted) {
+              settle(() => reject(new Error('Operation aborted')))
+              return
+            }
+            if (!killedDueToLimit && code !== 0 && code !== 1) {
+              const errorMessage = stderr.trim() || `ripgrep exited with code ${code}`
+              settle(() => reject(new Error(errorMessage)))
+              return
+            }
+            if (matchCount === 0) {
+              settle(() => resolve({ success: true, content: 'No matches found' }))
+              return
+            }
+
+            // 没有上下文时直接使用 rg 返回的行；需要上下文时读取原文件。
+            for (const match of matches) {
+              if (contextValue === 0 && match.lineText !== undefined) {
+                const relativePath = formatPath(match.filePath)
+                const sanitized = match.lineText
+                  .replace(/\r\n/g, '\n')
+                  .replace(/\r/g, '')
+                  .replace(/\n$/, '')
+                const { text, wasTruncated } = truncateLine(sanitized)
+                if (wasTruncated) linesTruncated = true
+                outputLines.push(`${relativePath}:${match.lineNumber}: ${text}`)
+              } else {
+                outputLines.push(...await formatBlock(match.filePath, match.lineNumber))
+              }
+            }
+
+            // 匹配数已经单独限制，因此这里只应用 50KB 字节截断。
+            const truncation = truncateHead(outputLines.join('\n'), {
+              maxLines: Number.MAX_SAFE_INTEGER
+            })
+            let output = truncation.content
+            const metadata: {
+              matchLimitReached?: number
+              truncation?: TruncationResult
+              linesTruncated?: boolean
+            } = {}
+            const notices: string[] = []
+
+            if (matchLimitReached) {
+              notices.push(
+                `${effectiveLimit} matches limit reached. Use limit=${effectiveLimit * 2} for more, or refine pattern`
+              )
+              metadata.matchLimitReached = effectiveLimit
+            }
+            if (truncation.truncated) {
+              notices.push(`${formatSize(DEFAULT_MAX_BYTES)} limit reached`)
+              metadata.truncation = truncation
+            }
+            if (linesTruncated) {
+              notices.push(
+                `Some lines truncated to ${GREP_MAX_LINE_LENGTH} chars. Use read tool to see full lines`
+              )
+              metadata.linesTruncated = true
+            }
+            if (notices.length > 0) output += `\n\n[${notices.join('. ')}]`
+
+            settle(() => resolve({
+              success: true,
+              content: output,
+              ...(Object.keys(metadata).length > 0 ? { metadata } : {})
+            }))
+          })
+        } catch (error) {
+          settle(() => reject(error))
+        }
+      })()
+    })
   }
 }

@@ -1,5 +1,6 @@
 export const DEFAULT_MAX_LINES = 2_000
 export const DEFAULT_MAX_BYTES = 50 * 1024
+export const GREP_MAX_LINE_LENGTH = 500
 
 export interface TruncationResult {
   content: string
@@ -114,5 +115,19 @@ export function truncateHead(
     firstLineExceedsLimit: false,
     maxLines,
     maxBytes
+  }
+}
+
+/** 将单行截断到指定字符数，并追加明确的截断标记。 */
+export function truncateLine(
+  line: string,
+  maxChars: number = GREP_MAX_LINE_LENGTH
+): { text: string, wasTruncated: boolean } {
+  if (line.length <= maxChars) {
+    return { text: line, wasTruncated: false }
+  }
+  return {
+    text: `${line.slice(0, maxChars)}... [truncated]`,
+    wasTruncated: true
   }
 }

@@ -1,335 +1,320 @@
-import { promises as fs } from "node:fs";
-import path from "node:path";
-import { BaseTool, type ToolExecutionContext, type ToolResult } from "../base";
+import { spawn } from 'node:child_process'
+import path from 'node:path'
+import { createInterface } from 'node:readline'
+import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import { ensureFd } from '../managed-tool-manager'
+import { pathExists, resolveToCwd } from '../path-utils'
 import {
-  DEFAULT_MAX_OUTPUT_BYTES,
-  DEFAULT_TIMEOUT_MS,
-  abortFailure,
-  appendBoundedLine,
-  compileSafeGlob,
-  createOperationScope,
-  failure,
-  hasOnlyKeys,
-  isPlainObject,
-  mapSearchError,
-  resolveSearchPath,
-  throwIfAborted,
-  toPosixPath,
-  validPath,
-  validateCommonOptions,
-  type SearchToolOptions
-} from "../search-shared";
+  DEFAULT_MAX_BYTES,
+  formatSize,
+  truncateHead,
+  type TruncationResult
+} from '../truncate'
 
-interface FindInput {
-  pattern: string;
-  path?: string;
-  match?: "glob" | "substring" | "exact";
-  type?: "any" | "file" | "directory" | "symlink";
-  case_sensitive?: boolean;
-  include_hidden?: boolean;
-  include_node_modules?: boolean;
-  max_depth?: number;
-  max_results?: number;
+type FindPathModule = Pick<typeof path, 'sep' | 'isAbsolute' | 'relative'>
+
+/** 将 find 结果转换为相对搜索根目录的 POSIX 路径，并保留目录结尾的 `/`。 */
+export function relativizeFindResultPath(
+  resultPath: string,
+  searchPath: string,
+  pathModule: FindPathModule = path
+): string {
+  const hadTrailingSeparator = resultPath.endsWith(pathModule.sep)
+    || (pathModule.sep === '\\' && resultPath.endsWith('/'))
+  const relativePath = pathModule.isAbsolute(resultPath)
+    ? pathModule.relative(searchPath, resultPath)
+    : resultPath
+  const posixPath = relativePath.split(pathModule.sep).join('/')
+  return hadTrailingSeparator && !posixPath.endsWith('/')
+    ? `${posixPath}/`
+    : posixPath
 }
 
-interface FindToolOptions extends SearchToolOptions {
-  defaultMaxDepth?: number;
-  maxDepth?: number;
-  defaultMaxResults?: number;
-  maxResults?: number;
-  maxScannedEntries?: number;
+export interface FindInput {
+  pattern: string
+  path?: string
+  limit?: number
 }
 
-interface PendingDirectory {
-  absolutePath: string;
-  workspaceRelativePath: string;
-  searchRelativePath: string;
-  depth: number;
+export interface FindOperations {
+  exists: (absolutePath: string) => Promise<boolean> | boolean
+  glob: (
+    pattern: string,
+    cwd: string,
+    options: { ignore: string[], limit: number }
+  ) => Promise<string[]> | string[]
 }
 
-const MAX_PATTERN_LENGTH = 256;
-const DEFAULT_MAX_DEPTH = 20;
-const MAX_DEPTH = 100;
-const DEFAULT_MAX_RESULTS = 200;
-const MAX_RESULTS = 2_000;
-const DEFAULT_MAX_SCANNED_ENTRIES = 20_000;
+export interface FindToolOptions {
+  cwd?: string
+  operations?: FindOperations
+}
 
-/** 在不跟随符号链接的前提下递归查找工作区文件系统条目。 */
+const DEFAULT_LIMIT = 1_000
+
+const defaultFindOperations: FindOperations = {
+  exists: pathExists,
+  glob: () => []
+}
+
+/** 使用 glob 模式查找文件，并返回相对搜索目录的路径。 */
 export class FindTool extends BaseTool<FindInput> {
-  private readonly workspaceRoot: string;
-  private readonly timeoutMs: number;
-  private readonly maxOutputBytes: number;
-  private readonly defaultMaxDepth: number;
-  private readonly maxDepth: number;
-  private readonly defaultMaxResults: number;
-  private readonly maxResults: number;
-  private readonly maxScannedEntries: number;
+  private readonly cwd: string
+  private readonly customOperations?: FindOperations
 
   readonly definition = {
-    name: "find",
+    name: 'find',
     description:
-      "按名称或相对路径查找工作区条目。支持安全 glob、子串、精确匹配和类型过滤；不会跟随符号链接。",
+      `通过 glob 模式查找文件，返回相对搜索目录的匹配路径并遵循 .gitignore。输出最多 ${DEFAULT_LIMIT} 项或 ${DEFAULT_MAX_BYTES / 1024}KB，以先达到的限制为准。`,
     input_schema: {
-      type: "object",
+      type: 'object',
       properties: {
-        pattern: { type: "string", minLength: 1, maxLength: MAX_PATTERN_LENGTH },
-        path: { type: "string", default: ".", description: "查找起点" },
-        match: { type: "string", enum: ["glob", "substring", "exact"], default: "glob" },
-        type: {
-          type: "string",
-          enum: ["any", "file", "directory", "symlink"],
-          default: "any"
+        pattern: {
+          type: 'string',
+          description: "文件 glob 模式，例如 '*.ts'、'**/*.json' 或 'src/**/*.spec.ts'"
         },
-        case_sensitive: { type: "boolean", default: true },
-        include_hidden: { type: "boolean", default: false },
-        include_node_modules: { type: "boolean", default: false },
-        max_depth: {
-          type: "integer",
-          minimum: 0,
-          maximum: MAX_DEPTH,
-          default: DEFAULT_MAX_DEPTH
+        path: {
+          type: 'string',
+          description: '搜索目录，默认为当前目录'
         },
-        max_results: {
-          type: "integer",
-          minimum: 1,
-          maximum: MAX_RESULTS,
-          default: DEFAULT_MAX_RESULTS
+        limit: {
+          type: 'number',
+          description: `最多返回的结果数，默认 ${DEFAULT_LIMIT}`
         }
       },
-      required: ["pattern"],
-      additionalProperties: false
+      required: ['pattern']
     }
-  };
+  }
 
-  /** 初始化遍历深度、扫描条目数、结果数和输出字节数等资源限制。 */
   constructor(options: FindToolOptions = {}) {
-    super();
-    this.workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    this.maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
-    this.defaultMaxDepth = options.defaultMaxDepth ?? DEFAULT_MAX_DEPTH;
-    this.maxDepth = options.maxDepth ?? MAX_DEPTH;
-    this.defaultMaxResults = options.defaultMaxResults ?? DEFAULT_MAX_RESULTS;
-    this.maxResults = options.maxResults ?? MAX_RESULTS;
-    this.maxScannedEntries = options.maxScannedEntries ?? DEFAULT_MAX_SCANNED_ENTRIES;
-    validateCommonOptions({
-      workspaceRoot: this.workspaceRoot,
-      timeoutMs: this.timeoutMs,
-      maxOutputBytes: this.maxOutputBytes
-    });
-    if (
-      !Number.isInteger(this.defaultMaxDepth)
-      || !Number.isInteger(this.maxDepth)
-      || this.defaultMaxDepth < 0
-      || this.maxDepth < this.defaultMaxDepth
-      || !Number.isInteger(this.defaultMaxResults)
-      || !Number.isInteger(this.maxResults)
-      || this.defaultMaxResults < 1
-      || this.maxResults < this.defaultMaxResults
-      || !Number.isInteger(this.maxScannedEntries)
-      || this.maxScannedEntries < 1
-    ) {
-      throw new Error("Invalid FindTool options.");
-    }
+    super()
+    this.cwd = options.cwd ?? process.cwd()
+    this.customOperations = options.operations
   }
 
-  /** 校验输入、解析安全搜索根目录，并在统一的超时和取消作用域中执行遍历。 */
-  async execute(input: FindInput, context: ToolExecutionContext = {}): Promise<ToolResult> {
-    const validationError = this.validateInput(input);
-    if (validationError) return validationError;
-    const scope = createOperationScope(context.signal, this.timeoutMs);
+  execute(input: FindInput, context: ToolExecutionContext = {}): Promise<ToolResult> {
+    const signal = context.signal
 
-    try {
-      if (scope.signal.aborted) return abortFailure(scope.didTimeOut());
-      const target = await resolveSearchPath(
-        this.workspaceRoot,
-        input.path ?? ".",
-        new Set(["directory"])
-      );
-      const result = await this.walk(input, target.workspaceRoot, target.absolutePath, scope.signal);
-      if (scope.signal.aborted) return abortFailure(scope.didTimeOut());
-      return result;
-    } catch (error) {
-      if (scope.signal.aborted) return abortFailure(scope.didTimeOut());
-      return mapSearchError(error);
-    } finally {
-      scope.dispose();
-    }
-  }
-
-  /**
-   * 使用迭代式目录遍历执行 glob、子串或精确匹配；跳过受保护及默认忽略目录，
-   * 并按深度、扫描量、结果量和输出字节预算及时截断。
-   */
-  private async walk(
-    input: FindInput,
-    workspaceRoot: string,
-    startPath: string,
-    signal: AbortSignal
-  ): Promise<ToolResult> {
-    const maxDepth = input.max_depth ?? this.defaultMaxDepth;
-    const maxResults = input.max_results ?? this.defaultMaxResults;
-    const requestedType = input.type ?? "any";
-    const caseSensitive = input.case_sensitive ?? true;
-    const patternHasPath = input.pattern.includes("/") || input.pattern.includes("\\");
-    const normalizedPattern = input.pattern.replaceAll("\\", "/");
-    const glob = input.match === undefined || input.match === "glob"
-      ? compileSafeGlob(normalizedPattern, caseSensitive)
-      : undefined;
-    const comparablePattern = caseSensitive ? normalizedPattern : normalizedPattern.toLowerCase();
-    const startWorkspaceRelative = path.relative(workspaceRoot, startPath);
-    const directories: PendingDirectory[] = [{
-      absolutePath: startPath,
-      workspaceRelativePath: startWorkspaceRelative,
-      searchRelativePath: "",
-      depth: 0
-    }];
-    const output: string[] = [];
-    let outputBytes = 0;
-    let resultCount = 0;
-    let scannedEntries = 0;
-    let skippedErrors = 0;
-    let truncated = false;
-
-    while (directories.length > 0 && !truncated) {
-      throwIfAborted(signal);
-      const directory = directories.pop();
-      if (!directory) break;
-      let handle;
-      try {
-        handle = await fs.opendir(directory.absolutePath);
-        for await (const entry of handle) {
-          throwIfAborted(signal);
-          if (entry.name === ".git") continue;
-          if (input.include_hidden !== true && entry.name.startsWith(".")) continue;
-          if (input.include_node_modules !== true && entry.name === "node_modules") continue;
-
-          scannedEntries += 1;
-          if (scannedEntries > this.maxScannedEntries) {
-            truncated = true;
-            break;
-          }
-          const depth = directory.depth + 1;
-          if (depth > maxDepth) continue;
-          const absolutePath = path.join(directory.absolutePath, entry.name);
-          const searchRelative = directory.searchRelativePath
-            ? path.join(directory.searchRelativePath, entry.name)
-            : entry.name;
-          const workspaceRelative = directory.workspaceRelativePath
-            ? path.join(directory.workspaceRelativePath, entry.name)
-            : entry.name;
-          const kind = entry.isSymbolicLink()
-            ? "symlink"
-            : entry.isDirectory()
-              ? "directory"
-              : entry.isFile()
-                ? "file"
-                : "other";
-
-          if (kind === "directory" && depth < maxDepth) {
-            directories.push({
-              absolutePath,
-              workspaceRelativePath: workspaceRelative,
-              searchRelativePath: searchRelative,
-              depth
-            });
-          }
-          if (kind === "other" || (requestedType !== "any" && requestedType !== kind)) continue;
-
-          const candidate = patternHasPath ? toPosixPath(searchRelative) : entry.name;
-          const comparableCandidate = caseSensitive ? candidate : candidate.toLowerCase();
-          const matches = glob
-            ? glob.test(candidate)
-            : input.match === "exact"
-              ? comparableCandidate === comparablePattern
-              : comparableCandidate.includes(comparablePattern);
-          if (!matches) continue;
-
-          const marker = kind === "directory" ? "d" : kind === "file" ? "f" : "l";
-          const suffix = kind === "directory" ? "/" : "";
-          const rendered = `${marker}\t${toPosixPath(workspaceRelative)}${suffix}`;
-          const appended = appendBoundedLine(output, rendered, outputBytes, this.maxOutputBytes);
-          if (!appended.appended) {
-            truncated = true;
-            break;
-          }
-          outputBytes = appended.bytes;
-          resultCount += 1;
-          if (resultCount >= maxResults) {
-            truncated = true;
-            break;
-          }
-        }
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code === "EACCES" || code === "EPERM" || code === "ENOENT") {
-          skippedErrors += 1;
-        } else {
-          throw error;
-        }
-      } finally {
-        await handle?.close().catch(() => undefined);
+    return new Promise<ToolResult>((resolve, reject) => {
+      // 调用开始前先处理已经取消的请求。
+      if (signal?.aborted) {
+        reject(new Error('Operation aborted'))
+        return
       }
-    }
 
-    output.sort((left, right) => left.localeCompare(right));
+      let settled = false
+      let stopChild: (() => void) | undefined
+
+      /** 确保取消、子进程事件和外层异常只结算一次 Promise。 */
+      const settle = (operation: () => void): void => {
+        if (settled) return
+        settled = true
+        signal?.removeEventListener('abort', onAbort)
+        stopChild = undefined
+        operation()
+      }
+
+      /** 收到取消信号时停止 fd，并拒绝当前调用。 */
+      const onAbort = (): void => {
+        stopChild?.()
+        settle(() => reject(new Error('Operation aborted')))
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
+
+      void (async () => {
+        try {
+          const searchPath = resolveToCwd(input.path || '.', this.cwd)
+          const effectiveLimit = input.limit ?? DEFAULT_LIMIT
+          const operations = this.customOperations ?? defaultFindOperations
+
+          // 提供自定义 glob 操作时不启动 fd，直接使用调用方的搜索后端。
+          if (this.customOperations?.glob) {
+            if (!(await operations.exists(searchPath))) {
+              settle(() => reject(new Error(`Path not found: ${searchPath}`)))
+              return
+            }
+            if (signal?.aborted) {
+              settle(() => reject(new Error('Operation aborted')))
+              return
+            }
+
+            const results = await operations.glob(input.pattern, searchPath, {
+              ignore: ['**/node_modules/**', '**/.git/**'],
+              limit: effectiveLimit
+            })
+            if (signal?.aborted) {
+              settle(() => reject(new Error('Operation aborted')))
+              return
+            }
+            if (results.length === 0) {
+              settle(() => resolve({
+                success: true,
+                content: 'No files found matching pattern'
+              }))
+              return
+            }
+
+            const relativized = results.map(result =>
+              relativizeFindResultPath(result, searchPath))
+            settle(() => resolve(this.formatResults(
+              relativized,
+              effectiveLimit,
+              false
+            )))
+            return
+          }
+
+          // 默认使用 fd；缺失时按照 Pi 的方式尝试下载安装。
+          const fdPath = await ensureFd()
+          if (signal?.aborted) {
+            settle(() => reject(new Error('Operation aborted')))
+            return
+          }
+          if (!fdPath) {
+            settle(() => reject(new Error('fd is not available and could not be downloaded')))
+            return
+          }
+
+          const args = ['--glob', '--color=never', '--hidden']
+
+          // 非 Git 仓库中启用 --no-require-git，仍然读取当前目录的 ignore 规则。
+          let insideGitRepository = false
+          for (let current = searchPath; ; ) {
+            if (await pathExists(path.join(current, '.git'))) {
+              insideGitRepository = true
+              break
+            }
+            const parent = path.dirname(current)
+            if (parent === current) break
+            current = parent
+          }
+          if (!insideGitRepository) args.push('--no-require-git')
+          args.push('--max-results', String(effectiveLimit))
+
+          // 包含路径分隔符的 glob 使用 full-path，并补齐 fd 对绝对候选路径的前缀。
+          let effectivePattern = input.pattern
+          if (input.pattern.includes('/')) {
+            args.push('--full-path')
+            if (
+              !input.pattern.startsWith('/')
+              && !input.pattern.startsWith('**/')
+              && input.pattern !== '**'
+            ) {
+              effectivePattern = `**/${input.pattern}`
+            }
+            if (process.platform === 'win32') {
+              effectivePattern = effectivePattern.replaceAll('/', String.raw`[/\\]`)
+            }
+          }
+          args.push('--', effectivePattern, searchPath)
+
+          // 启动 fd 并逐行收集路径结果。
+          const child = spawn(fdPath, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+          const lineReader = createInterface({ input: child.stdout })
+          let stderr = ''
+          const lines: string[] = []
+
+          stopChild = () => {
+            if (!child.killed) child.kill()
+          }
+
+          /** 关闭 fd 标准输出的行读取器。 */
+          const cleanup = (): void => {
+            lineReader.close()
+          }
+
+          child.stderr.on('data', chunk => {
+            stderr += chunk.toString()
+          })
+          lineReader.on('line', line => {
+            lines.push(line)
+          })
+
+          child.on('error', error => {
+            cleanup()
+            settle(() => reject(new Error(`Failed to run fd: ${error.message}`)))
+          })
+
+          child.on('close', code => {
+            cleanup()
+            if (signal?.aborted) {
+              settle(() => reject(new Error('Operation aborted')))
+              return
+            }
+
+            const output = lines.join('\n')
+            if (code !== 0) {
+              const errorMessage = stderr.trim() || `fd exited with code ${code}`
+              if (!output) {
+                settle(() => reject(new Error(errorMessage)))
+                return
+              }
+            }
+            if (!output) {
+              settle(() => resolve({
+                success: true,
+                content: 'No files found matching pattern'
+              }))
+              return
+            }
+
+            const relativized: string[] = []
+            for (const rawLine of lines) {
+              const line = rawLine.replace(/\r$/, '').trim()
+              if (!line) continue
+              relativized.push(relativizeFindResultPath(line, searchPath))
+            }
+            settle(() => resolve(this.formatResults(
+              relativized,
+              effectiveLimit,
+              true
+            )))
+          })
+        } catch (error) {
+          if (signal?.aborted) {
+            settle(() => reject(new Error('Operation aborted')))
+            return
+          }
+          const normalizedError = error instanceof Error ? error : new Error(String(error))
+          settle(() => reject(normalizedError))
+        }
+      })()
+    })
+  }
+
+  /** 应用结果数量和 50KB 限制，并生成对应提示及 metadata。 */
+  private formatResults(
+    paths: string[],
+    effectiveLimit: number,
+    includeContinuation: boolean
+  ): ToolResult {
+    const resultLimitReached = paths.length >= effectiveLimit
+    const truncation = truncateHead(paths.join('\n'), {
+      maxLines: Number.MAX_SAFE_INTEGER
+    })
+    let output = truncation.content
+    const metadata: {
+      resultLimitReached?: number
+      truncation?: TruncationResult
+    } = {}
+    const notices: string[] = []
+
+    if (resultLimitReached) {
+      notices.push(includeContinuation
+        ? `${effectiveLimit} results limit reached. Use limit=${effectiveLimit * 2} for more, or refine pattern`
+        : `${effectiveLimit} results limit reached`)
+      metadata.resultLimitReached = effectiveLimit
+    }
+    if (truncation.truncated) {
+      notices.push(`${formatSize(DEFAULT_MAX_BYTES)} limit reached`)
+      metadata.truncation = truncation
+    }
+    if (notices.length > 0) output += `\n\n[${notices.join('. ')}]`
+
     return {
       success: true,
-      content: output.length > 0 ? output.join("\n") : "No paths found.",
-      metadata: {
-        path: startWorkspaceRelative || ".",
-        result_count: resultCount,
-        scanned_entries: scannedEntries,
-        skipped_errors: skippedErrors,
-        truncated
-      }
-    };
-  }
-
-  /** 对 find 的字段白名单、匹配模式、过滤类型和所有数值边界进行运行时校验。 */
-  private validateInput(input: FindInput): ToolResult | undefined {
-    if (!isPlainObject(input) || !hasOnlyKeys(input, [
-      "pattern", "path", "match", "type", "case_sensitive", "include_hidden",
-      "include_node_modules", "max_depth", "max_results"
-    ])) {
-      return failure("INVALID_INPUT", "Input must be an object with supported properties only.");
+      content: output,
+      ...(Object.keys(metadata).length > 0 ? { metadata } : {})
     }
-    if (
-      typeof input.pattern !== "string"
-      || input.pattern.length === 0
-      || input.pattern.length > MAX_PATTERN_LENGTH
-      || input.pattern.includes("\0")
-    ) {
-      return failure("INVALID_INPUT", "pattern must be a non-empty path pattern.");
-    }
-    if (input.path !== undefined && !validPath(input.path)) {
-      return failure("INVALID_INPUT", "path must be a non-empty workspace path.");
-    }
-    if (input.match !== undefined && !["glob", "substring", "exact"].includes(input.match)) {
-      return failure("INVALID_INPUT", "match must be glob, substring, or exact.");
-    }
-    if (input.type !== undefined && !["any", "file", "directory", "symlink"].includes(input.type)) {
-      return failure("INVALID_INPUT", "type must be any, file, directory, or symlink.");
-    }
-    for (const key of ["case_sensitive", "include_hidden", "include_node_modules"] as const) {
-      if (input[key] !== undefined && typeof input[key] !== "boolean") {
-        return failure("INVALID_INPUT", `${key} must be a boolean.`);
-      }
-    }
-    if (
-      input.max_depth !== undefined
-      && (!Number.isInteger(input.max_depth) || input.max_depth < 0 || input.max_depth > this.maxDepth)
-    ) {
-      return failure("INVALID_INPUT", `max_depth must be between 0 and ${this.maxDepth}.`);
-    }
-    if (
-      input.max_results !== undefined
-      && (!Number.isInteger(input.max_results)
-        || input.max_results < 1
-        || input.max_results > this.maxResults)
-    ) {
-      return failure("INVALID_INPUT", `max_results must be between 1 and ${this.maxResults}.`);
-    }
-    return undefined;
   }
 }
