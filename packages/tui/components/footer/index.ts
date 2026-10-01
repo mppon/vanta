@@ -1,5 +1,18 @@
 import { truncateToWidth, type Component } from '@earendil-works/pi-tui'
 import type { VantaAgent } from '../../../agent'
+
+const CONTEXT_PROGRESS_WIDTH = 10
+
+/** 将上下文使用率格式化为固定宽度的短进度条和百分数。 */
+function formatContextProgress(percent: number): string {
+  /** 非法值回退为 0，超过 100% 时仅让进度条保持满格。 */
+  const displayPercent = Number.isFinite(percent) ? Math.max(0, Math.round(percent)) : 0
+  const progressPercent = Math.min(displayPercent, 100)
+  const filledWidth = Math.round((progressPercent / 100) * CONTEXT_PROGRESS_WIDTH)
+  const emptyWidth = CONTEXT_PROGRESS_WIDTH - filledWidth
+  return `[${'█'.repeat(filledWidth)}${'░'.repeat(emptyWidth)}] ${displayPercent}%`
+}
+
 class Footer implements Component {
   private agent: VantaAgent
 
@@ -14,7 +27,9 @@ class Footer implements Component {
     const lines: string[] = []
     const contextUsage = this.agent.getContextUsage()
     const modelSettings = this.agent.getModelSettings()
-    const status = `Model: ${modelSettings.model} | Effort: ${modelSettings.reasoningEffort} | Context Usage: ${contextUsage.tokens} tokens (${contextUsage.percent}%)`
+    /** 将上下文占用转换为紧凑的状态栏进度展示。 */
+    const contextProgress = formatContextProgress(contextUsage.percent)
+    const status = `Model: ${modelSettings.model} | Effort: ${modelSettings.reasoningEffort} | ctx: ${contextProgress}`
     lines.push(truncateToWidth(status, width))
     return lines
   }
