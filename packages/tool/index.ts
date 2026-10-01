@@ -45,6 +45,10 @@ class ToolManage {
     return this.tools.map((tool) => tool.definition)
   }
 
+  public getToolDisplayName(name: string) {
+    return this.tools.find(tool => tool.definition.name === name)?.displayName ?? name
+  }
+
   private async acquire(signal?: AbortSignal): Promise<() => void> {
     if (signal?.aborted) throw this.cancelledError()
 

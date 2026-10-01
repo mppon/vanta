@@ -54,6 +54,7 @@ const DEFAULT_LIMIT = 1_000
 
 /** 使用 glob 模式查找文件，并返回相对搜索目录的路径。 */
 export class FindTool extends BaseTool<FindInput> {
+  readonly displayName = 'Find files'
   private readonly cwd: string
   private readonly customOperations?: FindOperations
 

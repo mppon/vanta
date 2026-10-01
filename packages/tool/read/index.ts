@@ -33,6 +33,7 @@ const defaultReadOperations: ReadOperations = {
 
 /** 读取文本文件，并按照 Pi 的 offset/limit 与截断语义返回内容。 */
 export class ReadFileTool extends BaseTool<ReadFileInput> {
+  readonly displayName = 'Read file'
   private readonly cwd: string
   private readonly operations: ReadOperations
 

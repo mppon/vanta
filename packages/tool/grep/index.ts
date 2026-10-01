@@ -49,6 +49,7 @@ const defaultGrepOperations: GrepOperations = {
 
 /** 使用 ripgrep 搜索文件内容，并返回路径、行号和匹配行。 */
 export class GrepTool extends BaseTool<GrepInput> {
+  readonly displayName = 'Search content'
   private readonly cwd: string
   private readonly customOperations?: GrepOperations
 

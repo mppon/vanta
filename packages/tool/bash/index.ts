@@ -185,6 +185,7 @@ function appendStatus(text: string, status: string): string {
 
 /** 执行 bash 命令，并返回 stdout 与 stderr 的尾部输出。 */
 export class BashTool extends BaseTool<BashInput> {
+  readonly displayName = 'Run command'
   private readonly cwd: string
   private readonly operations: BashOperations
   private readonly commandPrefix?: string

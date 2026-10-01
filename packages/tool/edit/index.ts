@@ -89,6 +89,7 @@ function validateEditInput(input: EditFileInput): { path: string, edits: Edit[] 
 
 /** 对单个文件执行一个或多个精确文本替换。 */
 export class EditFileTool extends BaseTool<EditFileInput> {
+  readonly displayName = 'Edit file'
   private readonly cwd: string
   private readonly operations: EditOperations
 

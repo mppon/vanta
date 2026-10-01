@@ -17,6 +17,7 @@ export interface ToolExecutionContext {
   signal?: AbortSignal;
 }
 export abstract class BaseTool<TInput = unknown> {
+  abstract readonly displayName: string;
   abstract readonly definition: ToolDefinition;
   abstract execute(
     input: TInput,

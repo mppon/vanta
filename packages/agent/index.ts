@@ -9,10 +9,16 @@ type VantAgentOptions = {
   systemPrompt?: string
 }
 
+type ToolStartEvent = {
+  name: string
+  displayName: string
+}
+
 interface AgentListener {
   onStart: () => void
   onTexting: (content: string) => void
   onThinking: (content: string) => void
+  onToolStart: (event: ToolStartEvent) => void
   onStop: (stopReason: string) => void
 }
 
@@ -130,6 +136,7 @@ class VantaAgent {
     try {
       while (true) {
         const toolCalls = []
+        let stopReason: string | undefined
         for await (const event of this.client.sendMessages(this.messages, this.tools, controller.signal)) {
           if (event.type === 'message_start') {
             this.listeners.forEach(listener => listener.onStart())
@@ -141,7 +148,7 @@ class VantaAgent {
             this.listeners.forEach(listener => listener.onTexting(event.partial))
           }
           if (event.type === 'message_stop') {
-            this.listeners.forEach(listener => listener.onStop(event.out.stop_reason))
+            stopReason = event.out.stop_reason
             this.messages.push({
               role: 'assistant',
               content_blocks: event.content_blocks,
@@ -155,6 +162,11 @@ class VantaAgent {
             if (toolCalls.length > 0) {
               const content: Array<MessageToolResult> = []
               for (const tool of toolCalls) {
+                const toolStartEvent: ToolStartEvent = {
+                  name: tool.name,
+                  displayName: this.toolManage.getToolDisplayName(tool.name)
+                }
+                this.listeners.forEach(listener => listener.onToolStart(toolStartEvent))
                 const caller = await this.toolManage.execute(tool.name, tool.arguments, context)
                 content.push({
                   content: caller.content,
@@ -171,6 +183,9 @@ class VantaAgent {
         }
 
         if (toolCalls.length === 0) {
+          if (stopReason) {
+            this.listeners.forEach(listener => listener.onStop(stopReason))
+          }
           break
         }
       }
@@ -183,5 +198,6 @@ class VantaAgent {
 }
 
 export {
-  VantaAgent
+  VantaAgent,
+  type ToolStartEvent
 }

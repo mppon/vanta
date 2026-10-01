@@ -26,6 +26,7 @@ const defaultWriteOperations: WriteOperations = {
 
 /** 创建或完整覆盖文本文件，并自动创建父目录。 */
 export class WriteFileTool extends BaseTool<WriteFileInput> {
+  readonly displayName = 'Write file'
   private readonly cwd: string
   private readonly operations: WriteOperations
 

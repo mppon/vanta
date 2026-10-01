@@ -8,7 +8,7 @@ import {
   CancellableLoader,
   Text
 } from "@earendil-works/pi-tui";
-import type { VantaAgent } from "../agent";
+import type { ToolStartEvent, VantaAgent } from "../agent";
 import { MessagesBoard } from './components/chat/MessagesBoard'
 import { EditorComponent } from './components/chat/editorComponent'
 import { Footer } from './components/footer'
@@ -92,6 +92,7 @@ class VantaUI {
       onStart: this.onStart.bind(this),
       onTexting: this.onTexting.bind(this),
       onThinking: this.onThinking.bind(this),
+      onToolStart: this.onToolStart.bind(this),
       onStop: this.onStop.bind(this)
     })
   }
@@ -121,6 +122,10 @@ class VantaUI {
     this.stopText.setText(``)
     this.isNewMessage = true
     this.showLoader('Running...')
+  }
+
+  private onToolStart(event: ToolStartEvent) {
+    this.setLoaderMessage(`${event.displayName}...`)
   }
 
   private onStop(stopReason: string) {
@@ -178,6 +183,7 @@ class VantaUI {
     if (!this.loader || this.loaderMessage === message) return
     this.loaderMessage = message
     this.loader.setMessage(message)
+    this.tui.requestRender()
   }
 
   // 请求结束后销毁并移除 Loader，确保动画和占用的布局同时消失。
