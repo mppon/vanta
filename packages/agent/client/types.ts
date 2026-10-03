@@ -15,6 +15,12 @@ export type ReasoningEffort = typeof REASONING_EFFORTS[number]
 
 export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'medium'
 
+/** 未提供模型元数据时使用的默认上下文窗口。 */
+export const DEFAULT_CONTEXT_WINDOW = 200_000
+
+/** 未提供模型元数据时使用的默认单次输出上限。 */
+export const DEFAULT_MAX_OUTPUT_TOKENS = 4096
+
 export interface ClientProfile {
     id: string
     protocol: ClientProtocol
@@ -30,6 +36,7 @@ export interface ModelClient {
     readonly id: string
     readonly model: string
     readonly contextWindow: number
+    readonly maxOutputTokens: number
     readonly reasoningEffort: ReasoningEffort
 
     setReasoningEffort(effort: ReasoningEffort): void
@@ -37,8 +44,14 @@ export interface ModelClient {
     sendMessages(
         messages: AgentMessage[],
         tools: ToolDefinition[],
-        signal?: AbortSignal
+        options: ModelRequestOptions
     ): AsyncGenerator<YieldBlocks>
+}
+
+/** 每次模型调用时由 Agent 传入的请求参数。 */
+export interface ModelRequestOptions {
+    maxOutputTokens: number
+    signal?: AbortSignal
 }
 
 export interface MessageFlagBlocks {

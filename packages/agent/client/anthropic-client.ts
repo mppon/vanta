@@ -4,10 +4,13 @@ import type { ContentBlockParam, MessageParam, Tool, ToolResultBlockParam } from
 import type { AgentMessage } from '../types';
 import { parseStreamingJson } from '../utils/json-parse'
 import {
+  DEFAULT_CONTEXT_WINDOW,
+  DEFAULT_MAX_OUTPUT_TOKENS,
   DEFAULT_REASONING_EFFORT,
   type ClientProfile,
   type MessageYieldBlocks,
   type ModelClient,
+  type ModelRequestOptions,
   type ReasoningEffort,
   type YieldBlocks
 } from './types'
@@ -16,7 +19,7 @@ class AnthropicClient implements ModelClient {
   public readonly id: string
   public readonly model: string
   public readonly contextWindow: number
-  private readonly maxOutputTokens: number
+  public readonly maxOutputTokens: number
   private currentReasoningEffort: ReasoningEffort
   private client: Anthropic;
 
@@ -27,8 +30,8 @@ class AnthropicClient implements ModelClient {
   constructor(profile: ClientProfile) {
     this.id = profile.id
     this.model = profile.model
-    this.contextWindow = profile.contextWindow ?? 200_000
-    this.maxOutputTokens = profile.maxOutputTokens ?? 4096
+    this.contextWindow = profile.contextWindow ?? DEFAULT_CONTEXT_WINDOW
+    this.maxOutputTokens = profile.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS
     /** 未配置思考级别时统一使用中等级别。 */
     this.currentReasoningEffort = profile.reasoningEffort ?? DEFAULT_REASONING_EFFORT
     this.client = new Anthropic({
@@ -115,19 +118,23 @@ class AnthropicClient implements ModelClient {
     }
   }
 
-  public async *sendMessages(messages: AgentMessage[], tools?: Array<Tool>, signal?: AbortSignal): AsyncGenerator<YieldBlocks> {
+  public async *sendMessages(
+    messages: AgentMessage[],
+    tools: Array<Tool> = [],
+    options: ModelRequestOptions
+  ): AsyncGenerator<YieldBlocks> {
     // https://platform.claude.com/docs/zh-CN/build-with-claude/streaming
     const { system, api_messages } = this.formatMessagesToAnthropic(messages)
     const stream = this.client.messages.stream({
       model: this.model,
       messages: api_messages,
-      max_tokens: this.maxOutputTokens,
+      max_tokens: options.maxOutputTokens,
       tools: tools,
       system,
       output_config: { effort: this.currentReasoningEffort }
     },
       {
-        signal
+        signal: options.signal
       }
     );
 

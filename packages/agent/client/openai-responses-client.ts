@@ -10,10 +10,13 @@ import type { ToolDefinition } from '../../tool/base'
 import type { AgentMessage, MessageToolResult } from '../types'
 import { parseStreamingJson } from '../utils/json-parse'
 import {
+  DEFAULT_CONTEXT_WINDOW,
+  DEFAULT_MAX_OUTPUT_TOKENS,
   DEFAULT_REASONING_EFFORT,
   type ClientProfile,
   type MessageYieldBlocks,
   type ModelClient,
+  type ModelRequestOptions,
   type ReasoningEffort,
   type YieldBlocks
 } from './types'
@@ -22,7 +25,7 @@ class OpenAIResponsesClient implements ModelClient {
   public readonly id: string
   public readonly model: string
   public readonly contextWindow: number
-  private readonly maxOutputTokens: number
+  public readonly maxOutputTokens: number
   private currentReasoningEffort: ReasoningEffort
   private client: OpenAI
 
@@ -33,8 +36,8 @@ class OpenAIResponsesClient implements ModelClient {
   constructor(profile: ClientProfile) {
     this.id = profile.id
     this.model = profile.model
-    this.contextWindow = profile.contextWindow ?? 200_000
-    this.maxOutputTokens = profile.maxOutputTokens ?? 4096
+    this.contextWindow = profile.contextWindow ?? DEFAULT_CONTEXT_WINDOW
+    this.maxOutputTokens = profile.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS
     /** 未配置思考级别时统一使用中等级别。 */
     this.currentReasoningEffort = profile.reasoningEffort ?? DEFAULT_REASONING_EFFORT
     this.client = new OpenAI({
@@ -144,7 +147,11 @@ class OpenAIResponsesClient implements ModelClient {
     }
   }
 
-  public async *sendMessages(messages: AgentMessage[], tools: ToolDefinition[] = [], signal?: AbortSignal): AsyncGenerator<YieldBlocks> {
+  public async *sendMessages(
+    messages: AgentMessage[],
+    tools: ToolDefinition[] = [],
+    options: ModelRequestOptions
+  ): AsyncGenerator<YieldBlocks> {
     // https://developers.openai.com/api/docs/guides/streaming-responses?api-mode=responses
     // https://developers.openai.com/api/reference/resources/responses/methods/create
     const { instructions, input } = this.formatMessagesToOpenAI(messages)
@@ -152,7 +159,7 @@ class OpenAIResponsesClient implements ModelClient {
       model: this.model,
       input,
       instructions,
-      max_output_tokens: this.maxOutputTokens,
+      max_output_tokens: options.maxOutputTokens,
       tools: this.formatToolsToOpenAI(tools),
       include: ['reasoning.encrypted_content'],
       store: false,
@@ -160,7 +167,7 @@ class OpenAIResponsesClient implements ModelClient {
       reasoning: { effort: this.currentReasoningEffort }
     },
       {
-        signal
+        signal: options.signal
       }
     )
 

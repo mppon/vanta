@@ -1,6 +1,7 @@
 import { ToolManage } from '../tool'
 import { type ToolDefinition, type ToolExecutionContext } from '../tool/base'
 import type { ModelClient, ReasoningEffort } from './client'
+import { calculateMaxOutputTokens, estimateContextTokens } from './context-budget'
 import { type AgentMessage, type MessageToolResult, type UserMessages } from './types'
 
 type VantAgentOptions = {
@@ -59,45 +60,10 @@ class VantaAgent {
     }
   }
 
-  /**从后往前找最后一个assistant消息 */
-  public getLastAssistantMessage() {
-    for (let i = this.messages.length - 1; i >= 0; i--) {
-      const msg = this.messages[i]
-      if (msg.role === 'assistant') {
-        return { usage: msg.out.usage, index: i }
-      }
-    }
-    return { usage: undefined, index: -1 }
-  }
-
-  /**根据消息类型计算tokens，粗略估算每4个字符约等于1个token */
-  public caculateTokens(msg: AgentMessage) {
-    let chars = 0
-    switch (msg.role) {
-      case 'user':
-        chars = msg.content.length
-        break
-      case 'tool':
-        chars = msg.tool_results.map(res => res.content).join('').length
-        break
-      default:
-        return 0
-    }
-    return Math.ceil(chars / 4)
-  }
-
   public getContextUsage() {
-    const { usage, index } = this.getLastAssistantMessage()
-    /**assistant后续的消息tokens */
-    let afterTokens = 0
-    for (let i = index + 1; i < this.messages.length; i++) {
-      const msg = this.messages[i]
-      afterTokens += this.caculateTokens(msg)
-    }
-
-    const tokens = (usage?.total_tokens || 0) + afterTokens
+    const { tokens } = estimateContextTokens(this.messages, this.tools)
     return {
-      tokens: tokens,
+      tokens,
       percent: Math.ceil((tokens / this.contextSize) * 100)
     }
   }
@@ -137,7 +103,16 @@ class VantaAgent {
       while (true) {
         const toolCalls = []
         let stopReason: string | undefined
-        for await (const event of this.client.sendMessages(this.messages, this.tools, controller.signal)) {
+        const { tokens: usedTokens } = estimateContextTokens(this.messages, this.tools)
+        const maxOutputTokens = calculateMaxOutputTokens(
+          this.client.contextWindow,
+          this.client.maxOutputTokens,
+          usedTokens
+        )
+        for await (const event of this.client.sendMessages(this.messages, this.tools, {
+          maxOutputTokens,
+          signal: controller.signal
+        })) {
           if (event.type === 'message_start') {
             this.listeners.forEach(listener => listener.onStart())
           }

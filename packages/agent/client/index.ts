@@ -16,9 +16,12 @@ export {
 }
 
 export {
+  DEFAULT_CONTEXT_WINDOW,
+  DEFAULT_MAX_OUTPUT_TOKENS,
   DEFAULT_REASONING_EFFORT,
   REASONING_EFFORTS,
   type ClientProfile,
   type ModelClient,
+  type ModelRequestOptions,
   type ReasoningEffort
 } from './types'
