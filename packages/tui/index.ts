@@ -25,7 +25,6 @@ class VantaUI {
   private editor: EditorComponent
   private selectorHost: SelectorHost
   private loader?: CancellableLoader
-  private loaderMessage?: string
   private isNewMessage: boolean
   private stopText: Text
   private footer: Footer
@@ -105,7 +104,7 @@ class VantaUI {
       isNewMessage: this.isNewMessage
     })
     this.isNewMessage = false
-    this.setLoaderMessage('Responding...')
+    this.showLoader('Responding...')
   }
 
   private onThinking(content: string) {
@@ -116,7 +115,7 @@ class VantaUI {
       isNewMessage: this.isNewMessage
     })
     this.isNewMessage = false
-    this.setLoaderMessage('Thinking...')
+    this.showLoader('Thinking...')
   }
   private onStart() {
     this.stopText.setText(``)
@@ -125,7 +124,7 @@ class VantaUI {
   }
 
   private onToolStart(event: ToolStartEvent) {
-    this.setLoaderMessage(`${event.displayName}...`)
+    this.showLoader(`${event.displayName}...`)
   }
 
   private onStop(stopReason: string) {
@@ -173,16 +172,7 @@ class VantaUI {
       this.loaderContainer.addChild(this.loader)
     } else {
       this.loader.setMessage(message)
-      this.loader.start()
     }
-    this.loaderMessage = message
-    this.tui.requestRender()
-  }
-
-  private setLoaderMessage(message: string) {
-    if (!this.loader || this.loaderMessage === message) return
-    this.loaderMessage = message
-    this.loader.setMessage(message)
     this.tui.requestRender()
   }
 
@@ -192,7 +182,6 @@ class VantaUI {
     this.loader.dispose()
     this.loaderContainer.removeChild(this.loader)
     this.loader = undefined
-    this.loaderMessage = undefined
     this.tui.requestRender()
   }
 

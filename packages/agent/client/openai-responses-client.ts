@@ -75,6 +75,7 @@ class OpenAIResponsesClient implements ModelClient {
       if (message.role === 'user') {
         input.push({
           role: 'user',
+          type: 'message',
           content: message.content
         })
         continue
@@ -228,6 +229,47 @@ class OpenAIResponsesClient implements ModelClient {
       if (event.type === 'response.failed') {
         throw new Error(event.response.error?.message ?? 'OpenAI response failed')
       }
+    }
+  }
+  public formatMessagesToText(messages: AgentMessage[]) {
+    const { input } = this.formatMessagesToOpenAI(messages)
+    let text = ``
+    for (const msg of input) {
+      if (msg.type === 'message' && msg.role === 'user') {
+        const content = Array.isArray(msg.content) ? JSON.stringify(msg.content) : msg.content
+        text += `\n\n User: ${content}`
+      }
+      if (msg.type === 'message' && msg.role === 'assistant') {
+        const content = Array.isArray(msg.content) ? JSON.stringify(msg.content) : msg.content
+        text += `\n\n Assistant: ${content}`
+      }
+      if (msg.type === 'function_call') {
+        text += `\n\n Tool Call: ${JSON.stringify(msg)}`
+      }
+      if (msg.type === 'function_call_output') {
+        text += `\n\n Tool Call Output: ${JSON.stringify(msg)}`
+      }
+    }
+    return text
+  }
+  public async sendPromptToLlm(prompt: string, options: ModelRequestOptions) {
+    const response = await this.client.responses.create({
+      model: this.model,
+      input: [{
+        role: 'user',
+        content: prompt
+      }],
+      reasoning: { effort: this.currentReasoningEffort },
+      max_output_tokens: options.maxOutputTokens,
+      store: false,
+      stream: false
+    },
+      {
+        signal: options.signal
+      }
+    )
+    return {
+      text: response.output_text
     }
   }
 }

@@ -3,6 +3,7 @@ import { type ToolDefinition, type ToolExecutionContext } from '../tool/base'
 import type { ModelClient, ReasoningEffort } from './client'
 import { calculateMaxOutputTokens, estimateContextTokens } from './context-budget'
 import { type AgentMessage, type MessageToolResult, type UserMessages } from './types'
+import { compactionMessages } from './compaction'
 
 type VantAgentOptions = {
   client: ModelClient
@@ -98,8 +99,19 @@ class VantaAgent {
     if (!this.client) return
     const controller = new AbortController()
     this.controller = controller
-    this.messages.push(message)
     try {
+      this.messages.push(message)
+      const { percent } = this.getContextUsage()
+      // 当上下文占用超过 70% 时，进行上下文压缩
+      if (percent > 70) {
+        this.listeners.forEach(listener => listener.onToolStart({
+          name: 'context_compaction',
+          displayName: 'Context exceeded 70%, compacting'
+        }))
+        const AgentMessages = await compactionMessages(this.messages, this.client, controller.signal)
+        this.messages = [...AgentMessages]
+      }
+
       while (true) {
         const toolCalls = []
         let stopReason: string | undefined

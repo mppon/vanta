@@ -231,6 +231,48 @@ class AnthropicClient implements ModelClient {
       }
     }
   }
+
+  public formatMessagesToText(messages: AgentMessage[]) {
+    const { api_messages } = this.formatMessagesToAnthropic(messages)
+    let text = ``
+    for (const msg of api_messages) {
+      if (msg.role === 'user') {
+        const content = Array.isArray(msg.content) ? JSON.stringify(msg.content) : msg.content
+        text += `\n\n User: ${content}`
+      }
+      if (msg.role === 'assistant') {
+        const content = Array.isArray(msg.content) ? JSON.stringify(msg.content) : msg.content
+        text += `\n\n Assistant: ${content}`
+      }
+    }
+    return text
+  }
+
+  public async sendPromptToLlm(prompt: string, options: ModelRequestOptions) {
+    const message = await this.client.messages.create({
+      model: this.model,
+      messages: [{
+        role: 'user',
+        content: prompt
+      }],
+      output_config: { effort: this.currentReasoningEffort },
+      max_tokens: options.maxOutputTokens
+    },
+      {
+        signal: options.signal
+      }
+    )
+
+    const text = message.content
+      .filter(block => block.type === 'text')
+      .map(block => block.text)
+      .join('\n')
+      .trim()
+
+    return {
+      text
+    }
+  }
 }
 
 export {

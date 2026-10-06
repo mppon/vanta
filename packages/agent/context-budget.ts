@@ -31,7 +31,7 @@ function estimateTextTokens(text: string): number {
 }
 
 /** 根据消息类型估算一条尚未被服务端 usage 覆盖的消息。 */
-function estimateMessageTokens(message: AgentMessage): number {
+export function estimateMessageTokens(message: AgentMessage): number {
   switch (message.role) {
     case 'system':
     case 'user':

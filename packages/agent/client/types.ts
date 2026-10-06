@@ -46,6 +46,13 @@ export interface ModelClient {
         tools: ToolDefinition[],
         options: ModelRequestOptions
     ): AsyncGenerator<YieldBlocks>
+
+    formatMessagesToText(messages: AgentMessage[]): string
+
+    sendPromptToLlm(
+        prompt: string,
+        options: ModelRequestOptions
+    ): Promise<{ text: string }>
 }
 
 /** 每次模型调用时由 Agent 传入的请求参数。 */
