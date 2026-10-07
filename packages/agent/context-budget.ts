@@ -1,5 +1,5 @@
 import type { ToolDefinition } from '../tool/base'
-import type { AgentMessage } from './types'
+import type { AgentMessage, AssistantMessages } from './types'
 
 /** 为 token 估算误差、协议包装和模型输出预留的安全空间。 */
 export const CONTEXT_SAFETY_TOKENS = 4096
@@ -11,6 +11,19 @@ export interface ContextTokenEstimate {
   tokens: number
   usageTokens: number
   trailingTokens: number
+  /** 最近一次有效请求的缓存命中率，取值 0-100；无有效 usage 时为 0。 */
+  cacheHitPercent: number
+}
+
+/** 计算缓存读取 token 占总输入 token 的比例，作为缓存命中率。 */
+function calculateCacheHitPercent(usage: AssistantMessages['out']['usage']): number {
+  const inputTokens = usage.input_tokens ?? 0
+  const readCacheTokens = usage.read_cache_tokens ?? 0
+  if (inputTokens <= 0) return 0
+
+  /** 防御服务端返回异常数据，命中率始终收敛到 0-100。 */
+  const percent = Math.round((readCacheTokens / inputTokens) * 100)
+  return Math.min(100, Math.max(0, percent))
 }
 
 /** 将未知类型的内容稳定地转换成可用于估算 token 的文本。 */
@@ -50,7 +63,8 @@ export function estimateMessageTokens(message: AgentMessage): number {
  * 估算当前请求已占用的上下文。
  *
  * 优先使用最近一次响应返回的准确 usage，再只估算它之后新增的消息；首次调用
- * 或 usage 不可用时，则估算完整消息和工具定义。
+ * 或 usage 不可用时，则估算完整消息和工具定义。缓存命中率同样取自这一条
+ * usage，避免两者来自不同时间点的请求。
  */
 export function estimateContextTokens(
   messages: AgentMessage[],
@@ -58,6 +72,7 @@ export function estimateContextTokens(
 ): ContextTokenEstimate {
   let lastUsageIndex = -1
   let usageTokens = 0
+  let cacheHitPercent = 0
 
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]
@@ -67,6 +82,7 @@ export function estimateContextTokens(
     if (typeof totalTokens === 'number' && Number.isFinite(totalTokens) && totalTokens > 0) {
       lastUsageIndex = index
       usageTokens = totalTokens
+      cacheHitPercent = calculateCacheHitPercent(message.out.usage)
       break
     }
   }
@@ -83,7 +99,8 @@ export function estimateContextTokens(
   return {
     tokens: usageTokens + trailingTokens,
     usageTokens,
-    trailingTokens
+    trailingTokens,
+    cacheHitPercent
   }
 }
 

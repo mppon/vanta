@@ -27,9 +27,9 @@ class Footer implements Component {
     const lines: string[] = []
     const contextUsage = this.agent.getContextUsage()
     const modelSettings = this.agent.getModelSettings()
-    /** 将上下文占用转换为紧凑的状态栏进度展示。 */
+    /** 将上下文占用和最近一次缓存命中率组合为同一个状态栏模块。 */
     const contextProgress = formatContextProgress(contextUsage.percent)
-    const status = `Model: ${modelSettings.model} | Effort: ${modelSettings.reasoningEffort} | ctx: ${contextProgress}`
+    const status = `Model: ${modelSettings.model} | Effort: ${modelSettings.reasoningEffort} | ctx: ${contextProgress} (cache: ${contextUsage.cacheHitPercent}%)`
     lines.push(truncateToWidth(status, width))
     return lines
   }

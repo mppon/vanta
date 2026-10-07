@@ -60,10 +60,13 @@ class VantaAgent {
   }
 
   public getContextUsage() {
-    const { tokens } = estimateContextTokens(this.messages, this.tools)
+    /** 缓存命中率与 token 占用取自同一条 usage，压缩后失效的 usage 会被同时跳过。 */
+    const { tokens, cacheHitPercent } = estimateContextTokens(this.messages, this.tools)
+
     return {
       tokens,
-      percent: Math.ceil((tokens / this.contextSize) * 100)
+      percent: Math.ceil((tokens / this.contextSize) * 100),
+      cacheHitPercent
     }
   }
 

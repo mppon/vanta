@@ -133,6 +133,7 @@ class OpenAIResponsesClient implements ModelClient {
 
   private formatMessageStop(response: Response): MessageYieldBlocks {
     const toolCalls = this.getToolCalls(response.output)
+    const usage = response.usage
     return {
       type: 'message_stop',
       content_blocks: response.output,
@@ -140,9 +141,11 @@ class OpenAIResponsesClient implements ModelClient {
         stop_reason: this.getStopReason(response, toolCalls.length > 0),
         toolCalls,
         usage: {
-          total_tokens: response.usage?.total_tokens || 0,
-          input_tokens: response.usage?.input_tokens || 0,
-          output_tokens: response.usage?.output_tokens || 0
+          total_tokens: usage?.total_tokens || 0,
+          input_tokens: usage?.input_tokens || 0,
+          output_tokens: usage?.output_tokens || 0,
+          read_cache_tokens: usage?.input_tokens_details?.cached_tokens || 0,
+          write_cache_tokens: usage?.input_tokens_details?.cache_write_tokens || 0
         }
       }
     }

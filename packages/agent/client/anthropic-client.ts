@@ -2,7 +2,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { ContentBlockParam, MessageParam, Tool, ToolResultBlockParam } from '@anthropic-ai/sdk/resources';
 import type { AgentMessage } from '../types';
-import { parseStreamingJson } from '../utils/json-parse'
 import {
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_MAX_OUTPUT_TOKENS,
@@ -88,36 +87,6 @@ class AnthropicClient implements ModelClient {
     return { system, api_messages }
   }
 
-  private initializeBlocks(chunk: Anthropic.Messages.RawMessageStreamEvent, Blocks: ContentBlockParam[]) {
-    if (chunk.type !== 'content_block_start') return
-    const type = chunk.content_block.type
-    if (type === 'tool_use') {
-      Blocks[chunk.index] = {
-        type: 'tool_use',
-        input: '',
-        id: chunk.content_block.id,
-        name: chunk.content_block.name
-      }
-    }
-    else if (type === 'text') {
-      Blocks[chunk.index] = {
-        type: 'text',
-        text: chunk.content_block.text,
-      }
-    } else if (type === 'thinking') {
-      Blocks[chunk.index] = {
-        type: 'thinking',
-        thinking: chunk.content_block.thinking,
-        signature: chunk.content_block.signature
-      }
-    } else if (type === 'redacted_thinking') {
-      Blocks[chunk.index] = {
-        type: 'redacted_thinking',
-        data: chunk.content_block.data
-      }
-    }
-  }
-
   public async *sendMessages(
     messages: AgentMessage[],
     tools: Array<Tool> = [],
@@ -138,97 +107,77 @@ class AnthropicClient implements ModelClient {
       }
     );
 
-    const blocks: ContentBlockParam[] = []
-    const out: MessageYieldBlocks['out'] = {
-      stop_reason: 'pending',
-      toolCalls: [],
-      usage: {
-        total_tokens: 0,
-        input_tokens: 0,
-        output_tokens: 0,
-        read_cache_tokens: 0,
-        write_cache_tokens: 0
-      }
-    }
+    const textPartials = new Map<number, string>()
+    const thinkingPartials = new Map<number, string>()
+
     for await (const chunk of stream) {
       if (chunk.type === 'message_start') {
         yield {
           type: 'message_start'
         }
+        continue
       }
 
       if (chunk.type === 'content_block_start') {
-        this.initializeBlocks(chunk, blocks)
+        if (chunk.content_block.type === 'text') {
+          textPartials.set(chunk.index, chunk.content_block.text)
+        } else if (chunk.content_block.type === 'thinking') {
+          thinkingPartials.set(chunk.index, chunk.content_block.thinking)
+        }
+        continue
       }
 
-      if (chunk.type === 'content_block_delta') {
-        const block = blocks[chunk.index]
-        if (chunk.delta.type === 'thinking_delta') {
-          if (block?.type !== 'thinking') continue
-          block.thinking += chunk.delta.thinking
-          yield {
-            type: 'thinking',
-            content: chunk.delta.thinking,
-            partial: block.thinking
-          }
-        } else if (chunk.delta.type === 'text_delta') {
-          if (block?.type !== 'text') continue
-          block.text += chunk.delta.text
-          yield {
-            type: 'text',
-            content: chunk.delta.text,
-            partial: block.text
-          }
-        } else if (chunk.delta.type === 'input_json_delta') {
-          if (block?.type !== 'tool_use') continue
-          block.input += chunk.delta.partial_json
-        } else if (chunk.delta.type === 'signature_delta') {
-          if (block?.type !== 'thinking') continue
-          block.signature = chunk.delta.signature
-        }
-      }
+      if (chunk.type !== 'content_block_delta') continue
 
-      if (chunk.type === 'content_block_stop') {
-        // handle tool_use 
-        const block = blocks[chunk.index]
-        if (block?.type === 'tool_use') {
-          block.input = parseStreamingJson(block.input as string)
-          out.toolCalls.push({
-            name: block.name,
-            id: block.id,
-            arguments: block.input
-          })
-        }
-      }
-
-      if (chunk.type === 'message_delta') {
-        if (chunk.delta.stop_reason) {
-          out.stop_reason = chunk.delta.stop_reason
-        }
-        if (chunk.usage) {
-          if (chunk.usage.input_tokens) {
-            out.usage.input_tokens = chunk.usage.input_tokens
-          }
-          if (chunk.usage.output_tokens) {
-            out.usage.output_tokens = chunk.usage.output_tokens
-          }
-          if (chunk.usage.cache_read_input_tokens) {
-            out.usage.read_cache_tokens = chunk.usage.cache_read_input_tokens
-          }
-          if (chunk.usage.cache_creation_input_tokens) {
-            out.usage.write_cache_tokens = chunk.usage.cache_creation_input_tokens
-          }
-        }
-        out.usage.total_tokens = (out.usage.input_tokens || 0) + (out.usage.output_tokens || 0) + (out.usage.read_cache_tokens || 0) + (out.usage.write_cache_tokens || 0)
-      }
-
-      if (chunk.type === 'message_stop') {
+      if (chunk.delta.type === 'thinking_delta') {
+        const partial = (thinkingPartials.get(chunk.index) ?? '') + chunk.delta.thinking
+        thinkingPartials.set(chunk.index, partial)
         yield {
-          type: 'message_stop',
-          content_blocks: blocks,
-          out
+          type: 'thinking',
+          content: chunk.delta.thinking,
+          partial
+        }
+      } else if (chunk.delta.type === 'text_delta') {
+        const partial = (textPartials.get(chunk.index) ?? '') + chunk.delta.text
+        textPartials.set(chunk.index, partial)
+        yield {
+          type: 'text',
+          content: chunk.delta.text,
+          partial
         }
       }
+    }
+
+    /** 由 SDK 合并完整内容、工具参数、停止原因和 usage，避免重复实现流聚合。 */
+    const message = await stream.finalMessage()
+    const usage = message.usage
+    const readCacheTokens = usage.cache_read_input_tokens ?? 0
+    const writeCacheTokens = usage.cache_creation_input_tokens ?? 0
+    const inputTokens = usage.input_tokens + readCacheTokens + writeCacheTokens
+    const toolCalls = message.content
+      .filter((block): block is Anthropic.Messages.ToolUseBlock => block.type === 'tool_use')
+      .map(block => ({
+        id: block.id,
+        name: block.name,
+        arguments: block.input
+      }))
+
+    const out: MessageYieldBlocks['out'] = {
+      stop_reason: message.stop_reason ?? 'end_turn',
+      toolCalls,
+      usage: {
+        total_tokens: inputTokens + usage.output_tokens,
+        input_tokens: inputTokens,
+        output_tokens: usage.output_tokens,
+        read_cache_tokens: readCacheTokens,
+        write_cache_tokens: writeCacheTokens
+      }
+    }
+
+    yield {
+      type: 'message_stop',
+      content_blocks: message.content,
+      out
     }
   }
 
