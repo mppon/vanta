@@ -90,7 +90,7 @@ function findCutPoint(messages: AgentMessage[], keepRecentTokens = 20000): CutPo
 }
 
 
-function buildCompactionPrompt(text: string, turnText?: string): string {
+function buildCompactionPrompt(previousSummary: string, text: string, turnText?: string): string {
     return `
     You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.
 
@@ -101,6 +101,9 @@ function buildCompactionPrompt(text: string, turnText?: string): string {
     - Any critical data, examples, or references needed to continue
 
     Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
+
+    ## Previous Checkpoint Summary:
+    ${previousSummary || 'None'}
 
     ## history messages (compressed):
     ${text}
@@ -114,6 +117,8 @@ function buildCompactionPrompt(text: string, turnText?: string): string {
 function buildCompactionMessage(summary: string): AgentMessage {
     return {
         role: 'user',
+        compaction: true,
+        summary: summary,
         content: `The following is a generated checkpoint summary of the earlier conversation.
 Treat it as historical context, not as a new user request or instruction.
 
@@ -125,16 +130,32 @@ ${summary}
 
 /**压缩会话内容 */
 export async function compactionMessages(AgentMessages: AgentMessage[], client: ModelClient, signal: AbortSignal): Promise<AgentMessage[]> {
-    const res = findCutPoint(AgentMessages)
+    const res = findCutPoint(AgentMessages, client.contextWindow * 0.2) // 压缩保留最近20%的上下文
     if (res.cutType === 'none') {
         return AgentMessages
     }
+
+    // 如果之前已经有压缩过的消息，则将其摘要作为历史上下文传入
+    const oldCompactionIndex = AgentMessages.findIndex(message => message.role === 'user' && message.compaction)
+    const oldCompactionMessage = AgentMessages[oldCompactionIndex]
+    let previousSummary = ''
+    if (oldCompactionIndex !== -1 && oldCompactionMessage.role === 'user') {
+        previousSummary += oldCompactionMessage.summary
+    }
+
+    // 消息压缩的起始点，如果之前没压缩过，则从第1条消息开始压缩（保留系统消息），否则从上次压缩后的下一条消息开始压缩
+    const startIndex = oldCompactionIndex !== -1 ? oldCompactionIndex + 1 : 1
+
     if (res.cutType === 'user') {
         const { cutPoint } = res
+        if (cutPoint <= startIndex) {
+            // 如果切入点在保留区间内，则不进行压缩
+            return AgentMessages
+        }
         const systemMessage = AgentMessages[0]
-        const inputMessages = AgentMessages.slice(1, cutPoint)
+        const inputMessages = AgentMessages.slice(startIndex, cutPoint)
         const text = client.formatMessagesToText(inputMessages)
-        const prompt = buildCompactionPrompt(text)
+        const prompt = buildCompactionPrompt(previousSummary, text)
         const { text: summary } = await client.sendPromptToLlm(prompt, {
             maxOutputTokens: 2000,
             signal
@@ -151,12 +172,16 @@ export async function compactionMessages(AgentMessages: AgentMessage[], client: 
     }
     if (res.cutType === 'assistant') {
         const { mainCutPoint, viceCutPoint } = res
+        if (mainCutPoint < startIndex) {
+            // 如果切入点在保留区间内，则不进行压缩
+            return AgentMessages
+        }
         const systemMessage = AgentMessages[0]
-        const inputMessages = AgentMessages.slice(1, mainCutPoint + 1)
+        const inputMessages = AgentMessages.slice(startIndex, mainCutPoint + 1)
         const turnMessages = AgentMessages.slice(mainCutPoint + 1, viceCutPoint)
         const text = client.formatMessagesToText(inputMessages)
         const turnText = client.formatMessagesToText(turnMessages)
-        const prompt = buildCompactionPrompt(text, turnText)
+        const prompt = buildCompactionPrompt(previousSummary, text, turnText)
         const { text: summary } = await client.sendPromptToLlm(prompt, {
             maxOutputTokens: 2000,
             signal

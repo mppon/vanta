@@ -8,7 +8,7 @@ import { compactionMessages } from './compaction'
 type VantAgentOptions = {
   client: ModelClient
   toolManage: ToolManage
-  systemPrompt?: string
+  systemPrompt: string
 }
 
 type ToolStartEvent = {
@@ -39,12 +39,10 @@ class VantaAgent {
     this.tools = this.toolManage.getAllToolsDefinition()
     this.listeners = []
     this.contextSize = this.client.contextWindow
-    if (options?.systemPrompt) {
-      this.messages.push({
-        role: 'system',
-        content: options?.systemPrompt
-      })
-    }
+    this.messages.push({
+      role: 'system',
+      content: options.systemPrompt
+    })
   }
 
   public createUserMessages(content: string): UserMessages {
@@ -84,6 +82,18 @@ class VantaAgent {
     this.client.setReasoningEffort(effort)
   }
 
+  /** 每次请求模型前检查上下文，覆盖同一轮中的连续工具调用。 */
+  private async compactContextIfNeeded(signal: AbortSignal) {
+    const { percent } = this.getContextUsage()
+    if (percent <= 70) return
+
+    this.listeners.forEach(listener => listener.onToolStart({
+      name: 'context_compaction',
+      displayName: 'Context exceeded 70%, compacting'
+    }))
+    this.messages = await compactionMessages(this.messages, this.client, signal)
+  }
+
   /**仅允许在空闲时切换 client；旧上下文不可跨协议复用，因此只保留 system 消息。*/
   public switchClient(client: ModelClient) {
     if (this.controller) {
@@ -101,18 +111,10 @@ class VantaAgent {
     this.controller = controller
     try {
       this.messages.push(message)
-      const { percent } = this.getContextUsage()
-      // 当上下文占用超过 70% 时，进行上下文压缩
-      if (percent > 70) {
-        this.listeners.forEach(listener => listener.onToolStart({
-          name: 'context_compaction',
-          displayName: 'Context exceeded 70%, compacting'
-        }))
-        const AgentMessages = await compactionMessages(this.messages, this.client, controller.signal)
-        this.messages = [...AgentMessages]
-      }
 
       while (true) {
+        await this.compactContextIfNeeded(controller.signal)
+
         const toolCalls = []
         let stopReason: string | undefined
         const { tokens: usedTokens } = estimateContextTokens(this.messages, this.tools)

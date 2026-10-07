@@ -1,6 +1,8 @@
 export interface UserMessages {
   role: 'user',
-  content: string
+  content: string,
+  compaction?: boolean,
+  summary?: string
 }
 
 export interface SystemMessages {
