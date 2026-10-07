@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import type { ToolDefinition } from '../../packages/tool/base'
 
 const PROJECT_INSTRUCTION_FILES = [
   'AGENTS.md',
@@ -20,6 +21,8 @@ You help users by reading files, executing commands, editing code, and writing n
 export interface BuildSystemPromptOptions {
   /** 扫描项目指令文件的工作目录。 */
   cwd?: string
+  /** 当前 Agent 实际启用的工具定义。 */
+  tools: readonly ToolDefinition[]
 }
 
 /**
@@ -53,8 +56,29 @@ export function loadProjectInstructions(cwd = process.cwd()): string {
   ].join('\n\n')
 }
 
-export function buildSystemPrompt(options: BuildSystemPromptOptions = {}) {
+/** 根据实际启用的工具生成紧凑的工具说明，具体参数约束仍由模型 API 的工具定义提供。 */
+function buildToolInstructions(tools: readonly ToolDefinition[]): string {
+  if (tools.length === 0) return ''
+
+  const toolDescriptions = tools.map(tool => {
+    const description = tool.description.trim().replace(/\s+/g, ' ')
+    return `- \`${tool.name}\`: ${description}`
+  })
+
+  return [
+    '# Available Tools',
+    'The following tools are enabled for this session. Use their exact names and follow the input schemas supplied by the model API.',
+    ...toolDescriptions
+  ].join('\n')
+}
+
+export function buildSystemPrompt(options: BuildSystemPromptOptions) {
+  const sections = [BASE_SYSTEM_PROMPT]
+  const toolInstructions = buildToolInstructions(options.tools)
   const projectInstructions = loadProjectInstructions(options.cwd)
 
-  return `${BASE_SYSTEM_PROMPT}\n\n${projectInstructions}`
+  if (toolInstructions) sections.push(toolInstructions)
+  if (projectInstructions) sections.push(projectInstructions)
+
+  return sections.join('\n\n')
 }

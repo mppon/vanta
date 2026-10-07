@@ -35,7 +35,9 @@ const tool_manage = new ToolManage([
   ls
 ])
 
-const system_prompt = buildSystemPrompt()
+const system_prompt = buildSystemPrompt({
+  tools: tool_manage.getAllToolsDefinition()
+})
 
 const provider = process.env.VANTA_PROVIDER === 'anthropic'
   ? 'anthropic'
