@@ -1,5 +1,5 @@
 import { ToolManage } from '../tool'
-import { type ToolDefinition, type ToolExecutionContext } from '../tool/base'
+import { type ToolDefinition } from '../tool/base'
 import type { ModelClient, ReasoningEffort } from './client'
 import { calculateMaxOutputTokens, estimateContextTokens } from './context-budget'
 import { type AgentMessage, type MessageToolResult, type UserMessages } from './types'
@@ -108,15 +108,16 @@ class VantaAgent {
     this.messages = this.messages.filter(message => message.role === 'system')
   }
 
-  public async run(message: AgentMessage, context: ToolExecutionContext = {}) {
+  public async run(message: AgentMessage) {
     if (!this.client) return
     const controller = new AbortController()
+    const signal = controller.signal
     this.controller = controller
     try {
       this.messages.push(message)
 
       while (true) {
-        await this.compactContextIfNeeded(controller.signal)
+        await this.compactContextIfNeeded(signal)
 
         const toolCalls = []
         let stopReason: string | undefined
@@ -128,7 +129,7 @@ class VantaAgent {
         )
         for await (const event of this.client.sendMessages(this.messages, this.tools, {
           maxOutputTokens,
-          signal: controller.signal
+          signal
         })) {
           if (event.type === 'message_start') {
             this.listeners.forEach(listener => listener.onStart())
@@ -159,7 +160,11 @@ class VantaAgent {
                   displayName: this.toolManage.getToolDisplayName(tool.name)
                 }
                 this.listeners.forEach(listener => listener.onToolStart(toolStartEvent))
-                const caller = await this.toolManage.execute(tool.name, tool.arguments, context)
+                const caller = await this.toolManage.execute(
+                  tool.name,
+                  tool.arguments,
+                  { signal }
+                )
                 content.push({
                   content: caller.content,
                   tool_use_id: tool.id,
@@ -176,7 +181,7 @@ class VantaAgent {
 
         // 响应达到 token 上限时额外尝试一次压缩，为后续请求释放上下文。
         if (stopReason === 'max_tokens') {
-          await this.compactContextIfNeeded(controller.signal)
+          await this.compactContextIfNeeded(signal)
         }
 
         if (toolCalls.length === 0) {
