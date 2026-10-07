@@ -171,6 +171,11 @@ class VantaAgent {
           }
         }
 
+        // 响应达到 token 上限时额外尝试一次压缩，为后续请求释放上下文。
+        if (stopReason === 'max_tokens') {
+          await this.compactContextIfNeeded(controller.signal)
+        }
+
         if (toolCalls.length === 0) {
           if (stopReason) {
             this.listeners.forEach(listener => listener.onStop(stopReason))
