@@ -6,6 +6,19 @@ import { GrepTool } from './grep'
 import { LsTool } from './ls'
 import { ReadFileTool } from './read'
 import { WriteFileTool } from './write'
+
+export interface ToolCall {
+  id: string
+  name: string
+  arguments: unknown
+}
+
+export interface ToolCallResult {
+  tool_use_id: string
+  content: string
+  is_error: boolean
+}
+
 class ToolManage {
   private tools: Array<BaseTool>
   private activeExecutions = 0
@@ -39,6 +52,44 @@ class ToolManage {
     } finally {
       release()
     }
+  }
+
+  /** 按调用顺序执行工具；取消后为当前及剩余调用补齐错误结果。 */
+  public async executeAll(
+    calls: ToolCall[],
+    context: ToolExecutionContext = {},
+    onToolStart?: (name: string) => void
+  ): Promise<ToolCallResult[]> {
+    const results: ToolCallResult[] = []
+
+    for (const call of calls) {
+      if (context.signal?.aborted) {
+        results.push(this.abortedResult(call.id))
+        continue
+      }
+
+      try {
+        onToolStart?.(call.name)
+        const result = await this.execute(call.name, call.arguments, context)
+        results.push(context.signal?.aborted
+          ? this.abortedResult(call.id)
+          : {
+              tool_use_id: call.id,
+              content: result.content,
+              is_error: !result.success
+            })
+      } catch (error) {
+        results.push(context.signal?.aborted
+          ? this.abortedResult(call.id)
+          : {
+              tool_use_id: call.id,
+              content: error instanceof Error ? error.message : String(error),
+              is_error: true
+            })
+      }
+    }
+
+    return results
   }
 
   public getAllToolsDefinition() {
@@ -88,6 +139,14 @@ class ToolManage {
     const error = new Error('Tool execution was cancelled.')
     error.name = 'AbortError'
     return error
+  }
+
+  private abortedResult(toolUseId: string): ToolCallResult {
+    return {
+      tool_use_id: toolUseId,
+      content: 'Operation aborted.',
+      is_error: true
+    }
   }
 }
 

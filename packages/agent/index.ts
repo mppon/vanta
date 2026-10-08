@@ -1,8 +1,8 @@
-import { ToolManage } from '../tool'
+import { ToolManage, type ToolCall } from '../tool'
 import { type ToolDefinition } from '../tool/base'
 import type { ModelClient, ReasoningEffort } from './client'
 import { calculateMaxOutputTokens, estimateContextTokens } from './context-budget'
-import { type AgentMessage, type MessageToolResult, type UserMessages } from './types'
+import { type AgentMessage, type UserMessages } from './types'
 import { compactionMessages } from './compaction'
 
 type VantAgentOptions = {
@@ -119,7 +119,7 @@ class VantaAgent {
       while (true) {
         await this.compactContextIfNeeded(signal)
 
-        const toolCalls = []
+        const toolCalls: ToolCall[] = []
         let stopReason: string | undefined
         const { tokens: usedTokens } = estimateContextTokens(this.messages, this.tools)
         const maxOutputTokens = calculateMaxOutputTokens(
@@ -153,24 +153,13 @@ class VantaAgent {
             }
 
             if (toolCalls.length > 0) {
-              const content: Array<MessageToolResult> = []
-              for (const tool of toolCalls) {
-                const toolStartEvent: ToolStartEvent = {
-                  name: tool.name,
-                  displayName: this.toolManage.getToolDisplayName(tool.name)
+              const content = await this.toolManage.executeAll(toolCalls, { signal }, name => {
+                const event: ToolStartEvent = {
+                  name,
+                  displayName: this.toolManage.getToolDisplayName(name)
                 }
-                this.listeners.forEach(listener => listener.onToolStart(toolStartEvent))
-                const caller = await this.toolManage.execute(
-                  tool.name,
-                  tool.arguments,
-                  { signal }
-                )
-                content.push({
-                  content: caller.content,
-                  tool_use_id: tool.id,
-                  is_error: !caller.success
-                })
-              }
+                this.listeners.forEach(listener => listener.onToolStart(event))
+              })
               this.messages.push({
                 role: 'tool',
                 tool_results: content
@@ -178,6 +167,8 @@ class VantaAgent {
             }
           }
         }
+
+        if (signal.aborted) break
 
         // 响应达到 token 上限时额外尝试一次压缩，为后续请求释放上下文。
         if (stopReason === 'max_tokens') {
