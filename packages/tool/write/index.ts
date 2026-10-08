@@ -1,8 +1,8 @@
 import { mkdir as fsMkdir, writeFile as fsWriteFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
-import { withFileMutationQueue } from '../file-mutation-queue'
-import { resolveToCwd } from '../path-utils'
+import { withFileMutationQueue } from '../utils/file-mutation-queue'
+import { resolveToCwd } from '../utils/path-utils'
 
 export interface WriteFileInput {
   path: string

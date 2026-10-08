@@ -2,19 +2,19 @@ import { spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access as fsAccess } from 'node:fs/promises'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
-import { waitForChildProcess } from '../child-process'
-import { OutputAccumulator, type OutputSnapshot } from '../output-accumulator'
+import { waitForChildProcess } from '../utils/child-process'
+import { OutputAccumulator, type OutputSnapshot } from '../utils/output-accumulator'
 import {
   getShellConfig,
   getShellEnv,
   killProcessTree
-} from '../shell'
+} from '../utils/shell'
 import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,
   formatSize,
   type TruncationResult
-} from '../truncate'
+} from '../utils/truncate'
 
 const MAX_TIMEOUT_MS = 2_147_483_647
 const MAX_TIMEOUT_SECONDS = MAX_TIMEOUT_MS / 1_000

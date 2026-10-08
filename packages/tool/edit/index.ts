@@ -9,10 +9,10 @@ import {
   normalizeToLF,
   restoreLineEndings,
   type Edit
-} from '../edit-diff'
-import { withFileMutationQueue } from '../file-mutation-queue'
-import { resolveToCwd } from '../path-utils'
-import { splitBom } from '../text-utils'
+} from '../utils/edit-diff'
+import { withFileMutationQueue } from '../utils/file-mutation-queue'
+import { resolveToCwd } from '../utils/path-utils'
+import { splitBom } from '../utils/text-utils'
 
 export interface EditFileInput {
   path: string

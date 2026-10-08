@@ -3,8 +3,8 @@ import { readFile as fsReadFile, stat as fsStat } from 'node:fs/promises'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
-import { resolveToCwd } from '../path-utils'
-import { ensureRipgrep } from '../managed-tool-manager'
+import { resolveToCwd } from '../utils/path-utils'
+import { ensureRipgrep } from '../utils/managed-tool-manager'
 import {
   DEFAULT_MAX_BYTES,
   formatSize,
@@ -12,7 +12,7 @@ import {
   truncateHead,
   truncateLine,
   type TruncationResult
-} from '../truncate'
+} from '../utils/truncate'
 
 export interface GrepInput {
   pattern: string

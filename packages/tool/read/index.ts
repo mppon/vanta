@@ -1,14 +1,14 @@
 import { constants } from 'node:fs'
 import { access as fsAccess, readFile as fsReadFile } from 'node:fs/promises'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
-import { resolveReadPathAsync } from '../path-utils'
+import { resolveReadPathAsync } from '../utils/path-utils'
 import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,
   formatSize,
   truncateHead,
   type TruncationResult
-} from '../truncate'
+} from '../utils/truncate'
 
 export interface ReadFileInput {
   path: string

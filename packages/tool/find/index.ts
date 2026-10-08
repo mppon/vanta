@@ -2,14 +2,14 @@ import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
-import { ensureFd } from '../managed-tool-manager'
-import { pathExists, resolveToCwd } from '../path-utils'
+import { ensureFd } from '../utils/managed-tool-manager'
+import { pathExists, resolveToCwd } from '../utils/path-utils'
 import {
   DEFAULT_MAX_BYTES,
   formatSize,
   truncateHead,
   type TruncationResult
-} from '../truncate'
+} from '../utils/truncate'
 
 type FindPathModule = Pick<typeof path, 'sep' | 'isAbsolute' | 'relative'>
 

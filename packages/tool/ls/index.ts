@@ -1,13 +1,13 @@
 import { readdir as fsReaddir, stat as fsStat } from 'node:fs/promises'
 import path from 'node:path'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
-import { pathExists, resolveToCwd } from '../path-utils'
+import { pathExists, resolveToCwd } from '../utils/path-utils'
 import {
   DEFAULT_MAX_BYTES,
   formatSize,
   truncateHead,
   type TruncationResult
-} from '../truncate'
+} from '../utils/truncate'
 
 export interface LsInput {
   path?: string
