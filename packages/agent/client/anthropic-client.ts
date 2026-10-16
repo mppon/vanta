@@ -164,6 +164,7 @@ class AnthropicClient implements ModelClient {
 
     const out: MessageYieldBlocks['out'] = {
       stop_reason: message.stop_reason ?? 'end_turn',
+      canExecuteToolCalls: message.stop_reason === 'tool_use',
       toolCalls,
       usage: {
         total_tokens: inputTokens + usage.output_tokens,

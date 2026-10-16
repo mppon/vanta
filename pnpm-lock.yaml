@@ -29,6 +29,9 @@ importers:
       partial-json:
         specifier: ^0.1.7
         version: 0.1.7
+      typebox:
+        specifier: ^1.3.37
+        version: 1.3.37
     devDependencies:
       '@antfu/eslint-config':
         specifier: ^9.3.0
@@ -2857,6 +2860,9 @@ packages:
   type-fest@4.6.0:
     resolution: {integrity: sha512-rLjWJzQFOq4xw7MgJrCZ6T1jIOvvYElXT12r+y0CC6u67hegDHaxcPqb2fZHOGlqxugGQPNB1EnTezjBetkwkw==}
     engines: {node: '>=16'}
+
+  typebox@1.3.37:
+    resolution: {integrity: sha512-k+Qogwk7lztlItGvFf5v4GZPPStFAFehAyOKYeuqIHzi3dfTFqPOTx38JG09hmpcK6TQgctrTD06U/0CTTpM1g==}
 
   typescript@7.0.2:
     resolution: {integrity: sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA==}
@@ -5785,6 +5791,8 @@ snapshots:
   type-fest@0.5.2: {}
 
   type-fest@4.6.0: {}
+
+  typebox@1.3.37: {}
 
   typescript@7.0.2:
     optionalDependencies:

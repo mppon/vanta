@@ -6,6 +6,8 @@ import { GrepTool } from './grep'
 import { LsTool } from './ls'
 import { ReadFileTool } from './read'
 import { WriteFileTool } from './write'
+import Schema, { type Validator } from 'typebox/schema'
+import { parseStreamingJson } from './utils/json-parse'
 
 export interface ToolCall {
   id: string
@@ -21,6 +23,7 @@ export interface ToolCallResult {
 
 class ToolManage {
   private tools: Array<BaseTool>
+  private readonly validators: Map<string, Validator>
   private activeExecutions = 0
   private readonly waiters: Array<() => void> = []
   private readonly maxConcurrency: number
@@ -30,6 +33,10 @@ class ToolManage {
       throw new Error('maxConcurrency must be a positive integer.')
     }
     this.tools = tools
+    this.validators = new Map(tools.map(tool => [
+      tool.definition.name,
+      Schema.Compile(tool.definition.input_schema)
+    ]))
     this.maxConcurrency = maxConcurrency
   }
 
@@ -38,9 +45,17 @@ class ToolManage {
     args: unknown,
     context: ToolExecutionContext = {}
   ): Promise<ToolResult> {
-    const tool = this.tools.find((item) => item.definition.name === name)
-    if (!tool) throw new Error(`${name} not found.`)
+    const prepared = this.prepareCall(name, args)
+    if (!prepared.success) return { success: false, content: prepared.error }
+    return await this.executePrepared(prepared.tool, prepared.arguments, context)
+  }
 
+  /** 对已解析并校验的参数执行工具。 */
+  private async executePrepared(
+    tool: BaseTool,
+    args: unknown,
+    context: ToolExecutionContext
+  ): Promise<ToolResult> {
     const release = await this.acquire(context.signal)
     try {
       return await tool.execute(args, context)
@@ -52,6 +67,34 @@ class ToolManage {
     } finally {
       release()
     }
+  }
+
+  /** 解析模型参数并按工具定义中的 JSON Schema 校验。 */
+  private prepareCall(name: string, args: unknown):
+    | { success: true, tool: BaseTool, arguments: unknown }
+    | { success: false, error: string } {
+    const tool = this.tools.find(item => item.definition.name === name)
+    if (!tool) return { success: false, error: `${name} not found.` }
+
+    let parsedArguments = args
+    if (typeof args === 'string') {
+      const parsed = parseStreamingJson(args, { withStatus: true })
+      if (!parsed.success) {
+        return { success: false, error: `Invalid arguments for ${name}: could not parse JSON.` }
+      }
+      parsedArguments = parsed.value
+    }
+
+    const validator = this.validators.get(name)
+    if (!validator) return { success: false, error: `Schema for ${name} not found.` }
+    const [valid, errors] = validator.Errors(parsedArguments)
+    if (!valid) {
+      const details = errors.slice(0, 3)
+        .map(error => `${error.instancePath || '/'} ${error.message}`)
+        .join('; ')
+      return { success: false, error: `Invalid arguments for ${name}: ${details}` }
+    }
+    return { success: true, tool, arguments: parsedArguments }
   }
 
   /** 按调用顺序执行工具；取消后为当前及剩余调用补齐错误结果。 */
@@ -69,8 +112,17 @@ class ToolManage {
       }
 
       try {
+        const prepared = this.prepareCall(call.name, call.arguments)
+        if (!prepared.success) {
+          results.push({
+            tool_use_id: call.id,
+            content: prepared.error,
+            is_error: true
+          })
+          continue
+        }
         onToolStart?.(call.name)
-        const result = await this.execute(call.name, call.arguments, context)
+        const result = await this.executePrepared(prepared.tool, prepared.arguments, context)
         results.push(context.signal?.aborted
           ? this.abortedResult(call.id)
           : {
@@ -90,6 +142,16 @@ class ToolManage {
     }
 
     return results
+  }
+
+  /** 不可执行响应中的调用只返回错误结果，不解析参数也不启动工具。 */
+  public rejectAll(calls: ToolCall[], stopReason: string | undefined): ToolCallResult[] {
+    const reason = stopReason ?? 'unknown'
+    return calls.map(call => ({
+      tool_use_id: call.id,
+      content: `Tool call was not executed because the model response stopped with ${reason}.`,
+      is_error: true
+    }))
   }
 
   public getAllToolsDefinition() {

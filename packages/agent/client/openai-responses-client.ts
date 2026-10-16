@@ -8,7 +8,6 @@ import type {
 } from 'openai/resources/responses/responses'
 import type { ToolDefinition } from '../../tool/base'
 import type { AgentMessage, MessageToolResult } from '../types'
-import { parseStreamingJson } from '../utils/json-parse'
 import {
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_MAX_OUTPUT_TOKENS,
@@ -117,7 +116,7 @@ class OpenAIResponsesClient implements ModelClient {
       .map(item => ({
         id: item.call_id,
         name: item.name,
-        arguments: parseStreamingJson(item.arguments)
+        arguments: item.arguments
       }))
   }
 
@@ -126,19 +125,23 @@ class OpenAIResponsesClient implements ModelClient {
       if (response.incomplete_details?.reason === 'max_output_tokens') return 'max_tokens'
       return response.incomplete_details?.reason ?? 'incomplete'
     }
-    if (hasToolCalls) return 'tool_use'
-    if (response.status === 'completed') return 'end_turn'
+    if (response.status === 'completed') return hasToolCalls ? 'tool_use' : 'end_turn'
     return response.status ?? 'pending'
   }
 
   private formatMessageStop(response: Response): MessageYieldBlocks {
     const toolCalls = this.getToolCalls(response.output)
+    const canExecuteToolCalls = response.status === 'completed'
+      && response.output.every(item => item.type !== 'function_call'
+        || item.status === undefined
+        || item.status === 'completed')
     const usage = response.usage
     return {
       type: 'message_stop',
       content_blocks: response.output,
       out: {
         stop_reason: this.getStopReason(response, toolCalls.length > 0),
+        canExecuteToolCalls,
         toolCalls,
         usage: {
           total_tokens: usage?.total_tokens || 0,
@@ -220,17 +223,22 @@ class OpenAIResponsesClient implements ModelClient {
         continue
       }
 
-      if (event.type === 'response.completed' || event.type === 'response.incomplete') {
+      if (event.type === 'response.completed'
+        || event.type === 'response.incomplete') {
+        yield this.formatMessageStop(event.response)
+        continue
+      }
+
+      if (event.type === 'response.failed') {
+        if (this.getToolCalls(event.response.output).length === 0) {
+          throw new Error(event.response.error?.message ?? 'OpenAI response failed')
+        }
         yield this.formatMessageStop(event.response)
         continue
       }
 
       if (event.type === 'error') {
         throw new Error(event.message)
-      }
-
-      if (event.type === 'response.failed') {
-        throw new Error(event.response.error?.message ?? 'OpenAI response failed')
       }
     }
   }

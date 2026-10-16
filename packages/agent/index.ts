@@ -153,13 +153,15 @@ class VantaAgent {
             }
 
             if (toolCalls.length > 0) {
-              const content = await this.toolManage.executeAll(toolCalls, { signal }, name => {
-                const event: ToolStartEvent = {
-                  name,
-                  displayName: this.toolManage.getToolDisplayName(name)
-                }
-                this.listeners.forEach(listener => listener.onToolStart(event))
-              })
+              const content = event.out.canExecuteToolCalls && stopReason === 'tool_use'
+                ? await this.toolManage.executeAll(toolCalls, { signal }, name => {
+                    const toolEvent: ToolStartEvent = {
+                      name,
+                      displayName: this.toolManage.getToolDisplayName(name)
+                    }
+                    this.listeners.forEach(listener => listener.onToolStart(toolEvent))
+                  })
+                : this.toolManage.rejectAll(toolCalls, stopReason)
               this.messages.push({
                 role: 'tool',
                 tool_results: content

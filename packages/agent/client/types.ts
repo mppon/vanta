@@ -85,6 +85,8 @@ export interface MessageYieldBlocks {
     content_blocks: unknown[]
     out: {
         stop_reason: string
+        /** 仅完整结束且允许执行工具的响应为 true。 */
+        canExecuteToolCalls: boolean
         toolCalls: ToolCallYieldBlocks['tools']
         usage: {
             total_tokens?: number
