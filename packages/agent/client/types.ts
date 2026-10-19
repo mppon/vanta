@@ -67,6 +67,7 @@ export interface MessageFlagBlocks {
 
 export interface ContentYieldBlocks {
     type: 'text' | 'thinking'
+    blockId: string | number
     partial: string
     content: string
 }

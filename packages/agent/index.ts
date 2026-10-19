@@ -18,8 +18,8 @@ type ToolStartEvent = {
 
 interface AgentListener {
   onStart: () => void
-  onTexting: (content: string) => void
-  onThinking: (content: string) => void
+  onTexting: (content: string, blockId: string | number) => void
+  onThinking: (content: string, blockId: string | number) => void
   onToolStart: (event: ToolStartEvent) => void
   onStop: (stopReason: string) => void
 }
@@ -135,10 +135,10 @@ class VantaAgent {
             this.listeners.forEach(listener => listener.onStart())
           }
           if (event.type === 'thinking') {
-            this.listeners.forEach(listener => listener.onThinking(event.partial))
+            this.listeners.forEach(listener => listener.onThinking(event.partial, event.blockId))
           }
           if (event.type === 'text') {
-            this.listeners.forEach(listener => listener.onTexting(event.partial))
+            this.listeners.forEach(listener => listener.onTexting(event.partial, event.blockId))
           }
           if (event.type === 'message_stop') {
             stopReason = event.out.stop_reason

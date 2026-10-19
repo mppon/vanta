@@ -193,6 +193,7 @@ class OpenAIResponsesClient implements ModelClient {
         textPartials.set(key, partial)
         yield {
           type: 'text',
+          blockId: key,
           content: event.delta,
           partial
         }
@@ -205,6 +206,7 @@ class OpenAIResponsesClient implements ModelClient {
         thinkingPartials.set(key, partial)
         yield {
           type: 'thinking',
+          blockId: key,
           content: event.delta,
           partial
         }
@@ -217,6 +219,7 @@ class OpenAIResponsesClient implements ModelClient {
         thinkingPartials.set(key, partial)
         yield {
           type: 'thinking',
+          blockId: key,
           content: event.delta,
           partial
         }

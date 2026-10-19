@@ -134,6 +134,7 @@ class AnthropicClient implements ModelClient {
         thinkingPartials.set(chunk.index, partial)
         yield {
           type: 'thinking',
+          blockId: chunk.index,
           content: chunk.delta.thinking,
           partial
         }
@@ -142,6 +143,7 @@ class AnthropicClient implements ModelClient {
         textPartials.set(chunk.index, partial)
         yield {
           type: 'text',
+          blockId: chunk.index,
           content: chunk.delta.text,
           partial
         }

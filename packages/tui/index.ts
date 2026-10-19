@@ -96,22 +96,24 @@ class VantaUI {
     })
   }
 
-  private onTexting(content: string) {
+  private onTexting(content: string, blockId: string | number) {
     this.msgboard.appendMessages({
       role: 'assistant',
       content: content,
       contentType: 'text',
+      blockId,
       isNewMessage: this.isNewMessage
     })
     this.isNewMessage = false
     this.showLoader('Responding...')
   }
 
-  private onThinking(content: string) {
+  private onThinking(content: string, blockId: string | number) {
     this.msgboard.appendMessages({
       role: 'assistant',
       content: content,
       contentType: 'thinking',
+      blockId,
       isNewMessage: this.isNewMessage
     })
     this.isNewMessage = false

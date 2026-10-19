@@ -1,12 +1,15 @@
 import { Container, type TUI } from "@earendil-works/pi-tui";
 import { UserMessages } from "./userMessages";
 import { AssistantMessages } from './assistantMessages'
-interface MessagesType {
-  role: 'assistant' | 'user',
-  content: string
-  contentType?: 'text' | 'thinking'
-  isNewMessage?: boolean
-}
+type MessagesType =
+  | { role: 'user', content: string }
+  | {
+    role: 'assistant'
+    content: string
+    contentType: 'text' | 'thinking'
+    blockId: string | number
+    isNewMessage: boolean
+  }
 class MessagesBoard extends Container {
   private tui: TUI
   private currentMessage: AssistantMessages
@@ -28,7 +31,7 @@ class MessagesBoard extends Container {
           this.currentMessage = new AssistantMessages()
           this.addChild(this.currentMessage)
         }
-        this.currentMessage.updateMessage(messages.content, messages.contentType ?? 'text')
+        this.currentMessage.updateMessage(messages.content, messages.contentType, messages.blockId)
         this.tui.requestRender()
         break
       }

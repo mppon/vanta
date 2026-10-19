@@ -6,6 +6,7 @@ type AssistantContentType =
   | 'thinking'
 
 interface AssistantContentBlock {
+  id: string | number
   type: AssistantContentType
   content: string
   box: Box
@@ -14,24 +15,24 @@ interface AssistantContentBlock {
 
 class AssistantMessages extends Container {
   private blocks: AssistantContentBlock[] = []
-  public updateMessage(text: string, type: AssistantContentType = 'text') {
+  public updateMessage(text: string, type: AssistantContentType, blockId: string | number) {
     if (!text) {
       return
     }
 
-    const latest = this.blocks.at(-1)
-    if (latest && latest.type === type) {
-      latest.content = text
-      latest.markdown.setText(latest.content)
+    const block = this.blocks.find(item => item?.id === blockId)
+    if (block) {
+      block.content = text
+      block.markdown.setText(block.content)
       return
     }
 
-    const block = this.createBlock(text, type)
-    this.blocks.push(block)
-    this.addChild(block.box)
+    const newBlock = this.createBlock(text, type, blockId)
+    this.blocks.push(newBlock)
+    this.addChild(newBlock.box)
   }
 
-  private createBlock(content: string, type: AssistantContentType) {
+  private createBlock(content: string, type: AssistantContentType, blockId: string | number) {
     const markdown =
       new Markdown(
         content,
@@ -50,6 +51,7 @@ class AssistantMessages extends Container {
     box.addChild(markdown)
 
     return {
+      id: blockId,
       type,
       content,
       markdown,
