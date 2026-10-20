@@ -142,10 +142,10 @@ class VantaUI {
 
       const commandHandled = await this.commandRegistry.execute(normalizedText)
       if (commandHandled) return
-
+      this.editor.setDisabled(true)
       const user_msg = this.agent.createUserMessages(normalizedText)
       this.msgboard.appendMessages(user_msg)
-      this.editor.setDisabled(true)
+
       try {
         await this.agent.run(user_msg)
       } finally {
