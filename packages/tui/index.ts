@@ -135,21 +135,25 @@ class VantaUI {
 
 
   private async onSubmit(text: string) {
-    /** 去除输入首尾空白后再进行命令匹配或发送消息。 */
-    const normalizedText = text.trim()
-    if (!normalizedText) return
-
-    const commandHandled = await this.commandRegistry.execute(normalizedText)
-    if (commandHandled) return
-
-    const user_msg = this.agent.createUserMessages(normalizedText)
-    this.msgboard.appendMessages(user_msg)
-    this.editor.setDisabled(true)
     try {
-      await this.agent.run(user_msg)
-    } finally {
-      this.hideLoader()
-      this.editor.setDisabled(false)
+      /** 去除输入首尾空白后再进行命令匹配或发送消息。 */
+      const normalizedText = text.trim()
+      if (!normalizedText) return
+
+      const commandHandled = await this.commandRegistry.execute(normalizedText)
+      if (commandHandled) return
+
+      const user_msg = this.agent.createUserMessages(normalizedText)
+      this.msgboard.appendMessages(user_msg)
+      this.editor.setDisabled(true)
+      try {
+        await this.agent.run(user_msg)
+      } finally {
+        this.hideLoader()
+        this.editor.setDisabled(false)
+      }
+    } catch (error) {
+      this.showStatus(`Error: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
