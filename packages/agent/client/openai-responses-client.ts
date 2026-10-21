@@ -233,11 +233,7 @@ class OpenAIResponsesClient implements ModelClient {
       }
 
       if (event.type === 'response.failed') {
-        if (this.getToolCalls(event.response.output).length === 0) {
-          throw new Error(event.response.error?.message ?? 'OpenAI response failed')
-        }
-        yield this.formatMessageStop(event.response)
-        continue
+        throw new Error(event.response.error?.message ?? 'OpenAI response failed')
       }
 
       if (event.type === 'error') {
