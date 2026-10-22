@@ -2,6 +2,7 @@ import {
   CombinedAutocompleteProvider,
   Container,
   Editor,
+  matchesKey,
   type EditorTheme,
   type SlashCommand
 } from "@earendil-works/pi-tui";
@@ -10,6 +11,7 @@ import chalk from "chalk";
 
 class EditorComponent extends Container {
   private editor: Editor
+  private readonly onEscape: () => void
   get focused() {
     return this.editor.focused
   }
@@ -17,8 +19,9 @@ class EditorComponent extends Container {
     this.editor.focused = value
   }
 
-  constructor(tui: TUI, onSubmit: (text: string) => void, commands: SlashCommand[] = []) {
+  constructor(tui: TUI, onSubmit: (text: string) => void, onEscape: () => void, commands: SlashCommand[] = []) {
     super()
+    this.onEscape = onEscape
     const editorTheme: EditorTheme = {
       borderColor: (text) => chalk.gray(text),
       selectList: {
@@ -41,6 +44,11 @@ class EditorComponent extends Container {
   }
 
   public handleInput(data: string) {
+    /** 补全打开时由编辑器先处理 Esc，其余情况交给会话处理。 */
+    if (matchesKey(data, 'escape') && !this.editor.isShowingAutocomplete()) {
+      this.onEscape()
+      return
+    }
     this.editor.handleInput(data)
   }
 

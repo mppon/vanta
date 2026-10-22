@@ -49,6 +49,7 @@ class VantaUI {
     this.editor = new EditorComponent(
       this.tui,
       (text) => this.onSubmit(text),
+      () => this.agent.abort(),
       this.commandRegistry.getAutocompleteCommands()
     )
     this.selectorHost = new SelectorHost(this.tui, this.editor)
@@ -81,9 +82,6 @@ class VantaUI {
       if (matchesKey(data, 'ctrl+c')) {
         this.agent.abort();
         this.tui.stop();
-      }
-      if (matchesKey(data, 'escape')) {
-        this.agent.abort();
       }
     });
     this.isNewMessage = true
