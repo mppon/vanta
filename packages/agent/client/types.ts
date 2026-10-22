@@ -19,7 +19,7 @@ export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'medium'
 export const DEFAULT_CONTEXT_WINDOW = 200_000
 
 /** 未提供模型元数据时使用的默认单次输出上限。 */
-export const DEFAULT_MAX_OUTPUT_TOKENS = 4096
+export const DEFAULT_MAX_OUTPUT_TOKENS = 128_000
 
 export interface ClientProfile {
     id: string
