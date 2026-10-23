@@ -12,6 +12,7 @@ import chalk from "chalk";
 class EditorComponent extends Container {
   private editor: Editor
   private readonly onEscape: () => void
+  private readonly onToggleThinking: () => void
   get focused() {
     return this.editor.focused
   }
@@ -19,9 +20,10 @@ class EditorComponent extends Container {
     this.editor.focused = value
   }
 
-  constructor(tui: TUI, onSubmit: (text: string) => void, onEscape: () => void, commands: SlashCommand[] = []) {
+  constructor(tui: TUI, onSubmit: (text: string) => void, onEscape: () => void, onToggleThinking: () => void, commands: SlashCommand[] = []) {
     super()
     this.onEscape = onEscape
+    this.onToggleThinking = onToggleThinking
     const editorTheme: EditorTheme = {
       borderColor: (text) => chalk.gray(text),
       selectList: {
@@ -44,6 +46,10 @@ class EditorComponent extends Container {
   }
 
   public handleInput(data: string) {
+    if (matchesKey(data, 'ctrl+t')) {
+      this.onToggleThinking()
+      return
+    }
     /** 补全打开时由编辑器先处理 Esc，其余情况交给会话处理。 */
     if (matchesKey(data, 'escape') && !this.editor.isShowingAutocomplete()) {
       this.onEscape()

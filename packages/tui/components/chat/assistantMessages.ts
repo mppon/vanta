@@ -1,62 +1,43 @@
-import { Box, Container, Markdown } from "@earendil-works/pi-tui";
-import chalk from "chalk";
-import { getMarkdownTheme } from "../theme";
-type AssistantContentType =
-  | 'text'
-  | 'thinking'
+import { Container } from "@earendil-works/pi-tui";
+import { TextBlock } from './textBlock'
+import { ThinkingBlock } from './thinkingBlock'
 
-interface AssistantContentBlock {
-  id: string | number
-  type: AssistantContentType
-  content: string
-  box: Box
-  markdown: Markdown
-}
+type AssistantContentType = 'text' | 'thinking'
+type AssistantBlock = TextBlock | ThinkingBlock
 
 class AssistantMessages extends Container {
-  private blocks: AssistantContentBlock[] = []
-  public updateMessage(text: string, type: AssistantContentType, blockId: string | number) {
-    if (!text) {
-      return
-    }
+  private blocks = new Map<string | number, AssistantBlock>()
+  private thinkingExpanded: boolean
 
-    const block = this.blocks.find(item => item?.id === blockId)
-    if (block) {
-      block.content = text
-      block.markdown.setText(block.content)
-      return
-    }
-
-    const newBlock = this.createBlock(text, type, blockId)
-    this.blocks.push(newBlock)
-    this.addChild(newBlock.box)
+  constructor(thinkingExpanded = false) {
+    super()
+    this.thinkingExpanded = thinkingExpanded
   }
 
-  private createBlock(content: string, type: AssistantContentType, blockId: string | number) {
-    const markdown =
-      new Markdown(
-        content,
-        0,
-        0,
-        getMarkdownTheme(),
-        type === 'thinking'
-          ? {
-            color: chalk.gray,
-            italic: true
-          }
-          : undefined
-      )
-
-    const box = new Box(1, 1, text => text)
-    box.addChild(markdown)
-
-    return {
-      id: blockId,
-      type,
-      content,
-      markdown,
-      box
+  public setThinkingExpanded(expanded: boolean): void {
+    if (this.thinkingExpanded === expanded) return
+    this.thinkingExpanded = expanded
+    for (const block of this.blocks.values()) {
+      if (block instanceof ThinkingBlock) {
+        block.setExpanded(expanded)
+      }
     }
+  }
+
+  public updateMessage(text: string, type: AssistantContentType, blockId: string | number): void {
+    if (!text) return
+
+    const block = this.blocks.get(blockId)
+    if (block) {
+      block.setContent(text)
+      return
+    }
+
+    const newBlock = type === 'thinking'
+      ? new ThinkingBlock(text, this.thinkingExpanded)
+      : new TextBlock(text)
+    this.blocks.set(blockId, newBlock)
+    this.addChild(newBlock)
   }
 }
 

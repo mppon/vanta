@@ -50,6 +50,10 @@ class VantaUI {
       this.tui,
       (text) => this.onSubmit(text),
       () => this.agent.abort(),
+      () => {
+        const expanded = this.msgboard.toggleThinking()
+        this.showStatus(`Thinking blocks ${expanded ? 'expanded' : 'collapsed'}.`)
+      },
       this.commandRegistry.getAutocompleteCommands()
     )
     this.selectorHost = new SelectorHost(this.tui, this.editor)
