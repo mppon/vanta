@@ -1,25 +1,25 @@
 import { Container } from "@earendil-works/pi-tui";
 import { TextBlock } from './textBlock'
 import { ThinkingBlock } from './thinkingBlock'
+import type { ThinkingVisibility } from './thinkingVisibility'
 
 type AssistantContentType = 'text' | 'thinking'
 type AssistantBlock = TextBlock | ThinkingBlock
 
 class AssistantMessages extends Container {
   private blocks = new Map<string | number, AssistantBlock>()
-  private thinkingExpanded: boolean
+  private readonly visibility: ThinkingVisibility
 
-  constructor(thinkingExpanded = false) {
+  constructor(visibility: ThinkingVisibility) {
     super()
-    this.thinkingExpanded = thinkingExpanded
+    this.visibility = visibility
   }
 
-  public setThinkingExpanded(expanded: boolean): void {
-    if (this.thinkingExpanded === expanded) return
-    this.thinkingExpanded = expanded
+  /** 把已显示的思考块对齐到共享的展开状态，新建块直接读取同一份状态。 */
+  public syncThinkingVisibility(): void {
     for (const block of this.blocks.values()) {
       if (block instanceof ThinkingBlock) {
-        block.setExpanded(expanded)
+        block.setExpanded(this.visibility.expanded)
       }
     }
   }
@@ -34,7 +34,7 @@ class AssistantMessages extends Container {
     }
 
     const newBlock = type === 'thinking'
-      ? new ThinkingBlock(text, this.thinkingExpanded)
+      ? new ThinkingBlock(text, this.visibility.expanded)
       : new TextBlock(text)
     this.blocks.set(blockId, newBlock)
     this.addChild(newBlock)
@@ -42,5 +42,6 @@ class AssistantMessages extends Container {
 }
 
 export {
-  AssistantMessages
+  AssistantMessages,
+  type AssistantContentType
 }

@@ -1,35 +1,39 @@
 import { Container, type TUI } from "@earendil-works/pi-tui";
 import { UserMessages } from "./userMessages";
-import { AssistantMessages } from './assistantMessages'
+import { AssistantMessages, type AssistantContentType } from './assistantMessages'
+import { createThinkingVisibility } from './thinkingVisibility'
+
 type MessagesType =
   | { role: 'user', content: string }
   | {
     role: 'assistant'
     content: string
-    contentType: 'text' | 'thinking'
+    contentType: AssistantContentType
     blockId: string | number
     isNewMessage: boolean
   }
 class MessagesBoard extends Container {
   private tui: TUI
   private currentMessage: AssistantMessages
-  private thinkingExpanded = false
+  /** 思考块展开状态的真源；所有消息中的思考块都读取这一份。 */
+  private readonly thinkingVisibility = createThinkingVisibility()
   constructor(tui: TUI) {
     super()
     this.tui = tui
-    this.currentMessage = new AssistantMessages()
+    /** 占位消息保证首条消息到达前也有可更新对象，真正挂载仍由 appendMessages 完成。 */
+    this.currentMessage = new AssistantMessages(this.thinkingVisibility)
   }
 
   /** 切换所有已显示思考块及后续思考块的展开状态。 */
   public toggleThinking(): boolean {
-    this.thinkingExpanded = !this.thinkingExpanded
+    this.thinkingVisibility.expanded = !this.thinkingVisibility.expanded
     for (const message of this.children) {
       if (message instanceof AssistantMessages) {
-        message.setThinkingExpanded(this.thinkingExpanded)
+        message.syncThinkingVisibility()
       }
     }
     this.tui.requestRender()
-    return this.thinkingExpanded
+    return this.thinkingVisibility.expanded
   }
 
   public appendMessages(messages: MessagesType) {
@@ -42,7 +46,7 @@ class MessagesBoard extends Container {
       }
       case 'assistant': {
         if (messages.isNewMessage) {
-          this.currentMessage = new AssistantMessages(this.thinkingExpanded)
+          this.currentMessage = new AssistantMessages(this.thinkingVisibility)
           this.addChild(this.currentMessage)
         }
         this.currentMessage.updateMessage(messages.content, messages.contentType, messages.blockId)

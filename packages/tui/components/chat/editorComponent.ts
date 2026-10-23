@@ -8,6 +8,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { type TUI } from "@earendil-works/pi-tui";
 import chalk from "chalk";
+import { matchesBinding } from '../../keybindings'
 
 class EditorComponent extends Container {
   private editor: Editor
@@ -46,7 +47,7 @@ class EditorComponent extends Container {
   }
 
   public handleInput(data: string) {
-    if (matchesKey(data, 'ctrl+t')) {
+    if (matchesBinding(data, 'vanta.thinking.toggle')) {
       this.onToggleThinking()
       return
     }

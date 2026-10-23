@@ -1,6 +1,5 @@
 import {
   Container,
-  matchesKey,
   ProcessTerminal,
   ScrollView,
   TuiAltScreen,
@@ -14,6 +13,7 @@ import { EditorComponent } from './components/chat/editorComponent'
 import { Footer } from './components/footer'
 import { SelectorHost } from './components/selectorHost'
 import chalk from "chalk";
+import { matchesBinding } from './keybindings'
 import { SlashCommandRegistry } from './commands'
 import { createEffortCommand } from './commands/effort'
 
@@ -83,10 +83,11 @@ class VantaUI {
       }
     ]))
     this.tui.addInputListener((data) => {
-      if (matchesKey(data, 'ctrl+c')) {
-        this.agent.abort();
-        this.tui.stop();
-      }
+      if (!matchesBinding(data, 'vanta.app.quit')) return
+      this.agent.abort();
+      this.tui.stop();
+      /** 退出后不再把按键交给编辑器，避免焦点组件再处理一次。 */
+      return { consume: true }
     });
     this.isNewMessage = true
     this.agent.subscribe({
