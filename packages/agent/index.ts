@@ -4,6 +4,7 @@ import type { ModelClient, ReasoningEffort } from './client'
 import { calculateMaxOutputTokens, estimateContextTokens } from './context-budget'
 import { type AgentMessage, type UserMessages } from './types'
 import { compactionMessages } from './compaction'
+import { AgentState } from './state'
 
 type VantAgentOptions = {
   client: ModelClient
@@ -31,6 +32,7 @@ class VantaAgent {
   private tools: ToolDefinition[]
   private listeners: AgentListener[]
   private contextSize: number
+  private state: AgentState
   private controller?: AbortController
   constructor(options: VantAgentOptions) {
     this.client = options.client
@@ -38,6 +40,7 @@ class VantaAgent {
     this.toolManage = options.toolManage
     this.tools = this.toolManage.getAllToolsDefinition()
     this.listeners = []
+    this.state = new AgentState()
     this.contextSize = this.client.contextWindow
     this.messages.push({
       role: 'system',
@@ -70,6 +73,10 @@ class VantaAgent {
     }
   }
 
+  public get isRunning() {
+    return this.state.isRunning
+  }
+
   public abort() {
     this.controller?.abort()
   }
@@ -99,7 +106,7 @@ class VantaAgent {
 
   /**仅允许在空闲时切换 client；旧上下文不可跨协议复用，因此只保留 system 消息。*/
   public switchClient(client: ModelClient) {
-    if (this.controller) {
+    if (this.state.isRunning) {
       throw new Error('Cannot switch client while the agent is running.')
     }
 
@@ -110,6 +117,7 @@ class VantaAgent {
 
   public async run(message: AgentMessage) {
     if (!this.client) return
+    this.state.start()
     const controller = new AbortController()
     const signal = controller.signal
     this.controller = controller
@@ -155,12 +163,12 @@ class VantaAgent {
             if (toolCalls.length > 0) {
               const content = event.out.canExecuteToolCalls && stopReason === 'tool_use'
                 ? await this.toolManage.executeAll(toolCalls, { signal }, name => {
-                    const toolEvent: ToolStartEvent = {
-                      name,
-                      displayName: this.toolManage.getToolDisplayName(name)
-                    }
-                    this.listeners.forEach(listener => listener.onToolStart(toolEvent))
-                  })
+                  const toolEvent: ToolStartEvent = {
+                    name,
+                    displayName: this.toolManage.getToolDisplayName(name)
+                  }
+                  this.listeners.forEach(listener => listener.onToolStart(toolEvent))
+                })
                 : this.toolManage.rejectAll(toolCalls, stopReason)
               this.messages.push({
                 role: 'tool',
@@ -185,9 +193,8 @@ class VantaAgent {
         }
       }
     } finally {
-      if (this.controller === controller) {
-        this.controller = undefined
-      }
+      this.controller = undefined
+      this.state.finish()
     }
   }
 }
