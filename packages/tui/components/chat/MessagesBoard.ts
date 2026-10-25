@@ -2,6 +2,7 @@ import { Container, type TUI } from "@earendil-works/pi-tui";
 import { UserMessages } from "./userMessages";
 import { AssistantMessages, type AssistantContentType } from './assistantMessages'
 import { createThinkingVisibility } from './thinkingVisibility'
+import { createToolVisibility } from './toolVisibility'
 
 type MessagesType =
   | { role: 'user', content: string }
@@ -12,16 +13,25 @@ type MessagesType =
     blockId: string | number
     isNewMessage: boolean
   }
+  | {
+    role: 'tool'
+    id: string
+    name: string
+    arguments: unknown
+    isNewMessage: boolean
+  }
 class MessagesBoard extends Container {
   private tui: TUI
   private currentMessage: AssistantMessages
   /** 思考块展开状态的真源；所有消息中的思考块都读取这一份。 */
   private readonly thinkingVisibility = createThinkingVisibility()
+  /** 工具块展开状态的真源；所有消息中的工具块都读取这一份。 */
+  private readonly toolVisibility = createToolVisibility()
   constructor(tui: TUI) {
     super()
     this.tui = tui
     /** 占位消息保证首条消息到达前也有可更新对象，真正挂载仍由 appendMessages 完成。 */
-    this.currentMessage = new AssistantMessages(this.thinkingVisibility)
+    this.currentMessage = new AssistantMessages(this.thinkingVisibility, this.toolVisibility)
   }
 
   /** 切换所有已显示思考块及后续思考块的展开状态。 */
@@ -36,6 +46,18 @@ class MessagesBoard extends Container {
     return this.thinkingVisibility.expanded
   }
 
+  /** 切换所有已显示工具块及后续工具块的展开状态。 */
+  public toggleTools(): boolean {
+    this.toolVisibility.expanded = !this.toolVisibility.expanded
+    for (const message of this.children) {
+      if (message instanceof AssistantMessages) {
+        message.syncToolVisibility()
+      }
+    }
+    this.tui.requestRender()
+    return this.toolVisibility.expanded
+  }
+
   public appendMessages(messages: MessagesType) {
     switch (messages.role) {
       case 'user': {
@@ -45,15 +67,24 @@ class MessagesBoard extends Container {
         break
       }
       case 'assistant': {
-        if (messages.isNewMessage) {
-          this.currentMessage = new AssistantMessages(this.thinkingVisibility)
-          this.addChild(this.currentMessage)
-        }
+        this.ensureCurrentMessage(messages.isNewMessage)
         this.currentMessage.updateMessage(messages.content, messages.contentType, messages.blockId)
         this.tui.requestRender()
         break
       }
+      case 'tool': {
+        this.ensureCurrentMessage(messages.isNewMessage)
+        this.currentMessage.addToolCall(messages.id, messages.name, messages.arguments)
+        this.tui.requestRender()
+        break
+      }
     }
+  }
+
+  private ensureCurrentMessage(isNewMessage: boolean): void {
+    if (!isNewMessage) return
+    this.currentMessage = new AssistantMessages(this.thinkingVisibility, this.toolVisibility)
+    this.addChild(this.currentMessage)
   }
 }
 export {

@@ -17,10 +17,14 @@ type ToolStartEvent = {
   displayName: string
 }
 
+/** 工具调用的载荷直接复用 tool 包的 ToolCall，避免两处结构定义漂移。 */
+type ToolCallEvent = ToolCall
+
 interface AgentListener {
   onStart: () => void
   onTexting: (content: string, blockId: string | number) => void
   onThinking: (content: string, blockId: string | number) => void
+  onToolCall: (event: ToolCallEvent) => void
   onToolStart: (event: ToolStartEvent) => void
   onStop: (stopReason: string) => void
 }
@@ -156,8 +160,9 @@ class VantaAgent {
               out: event.out
             })
 
-            if (event.out.toolCalls.length > 0) {
-              toolCalls.push(...event.out.toolCalls)
+            for (const toolCall of event.out.toolCalls) {
+              toolCalls.push(toolCall)
+              this.listeners.forEach(listener => listener.onToolCall(toolCall))
             }
 
             if (toolCalls.length > 0) {
@@ -201,5 +206,6 @@ class VantaAgent {
 
 export {
   VantaAgent,
+  type ToolCallEvent,
   type ToolStartEvent
 }

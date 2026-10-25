@@ -12,6 +12,7 @@ declare module '@earendil-works/pi-tui' {
   interface Keybindings {
     'vanta.app.quit': true
     'vanta.thinking.toggle': true
+    'vanta.tools.toggle': true
   }
 }
 
@@ -24,6 +25,10 @@ const VANTA_KEYBINDINGS: KeybindingDefinitions = {
   'vanta.thinking.toggle': {
     defaultKeys: 'ctrl+t',
     description: 'Toggle thinking blocks'
+  },
+  'vanta.tools.toggle': {
+    defaultKeys: 'ctrl+o',
+    description: 'Toggle tool blocks'
   }
 }
 

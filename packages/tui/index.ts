@@ -7,7 +7,7 @@ import {
   CancellableLoader,
   Text
 } from "@earendil-works/pi-tui";
-import type { ToolStartEvent, VantaAgent } from "../agent";
+import type { ToolCallEvent, ToolStartEvent, VantaAgent } from "../agent";
 import { MessagesBoard } from './components/chat/MessagesBoard'
 import { EditorComponent } from './components/chat/editorComponent'
 import { Footer } from './components/footer'
@@ -54,6 +54,10 @@ class VantaUI {
         const expanded = this.msgboard.toggleThinking()
         this.showStatus(`Thinking blocks ${expanded ? 'expanded' : 'collapsed'}.`)
       },
+      () => {
+        const expanded = this.msgboard.toggleTools()
+        this.showStatus(`Tool blocks ${expanded ? 'expanded' : 'collapsed'}.`)
+      },
       this.commandRegistry.getAutocompleteCommands()
     )
     this.selectorHost = new SelectorHost(this.tui, this.editor)
@@ -94,6 +98,7 @@ class VantaUI {
       onStart: this.onStart.bind(this),
       onTexting: this.onTexting.bind(this),
       onThinking: this.onThinking.bind(this),
+      onToolCall: this.onToolCall.bind(this),
       onToolStart: this.onToolStart.bind(this),
       onStop: this.onStop.bind(this)
     })
@@ -126,6 +131,17 @@ class VantaUI {
     this.stopText.setText(``)
     this.isNewMessage = true
     this.showLoader('Running...')
+  }
+
+  private onToolCall(event: ToolCallEvent) {
+    this.msgboard.appendMessages({
+      role: 'tool',
+      id: event.id,
+      name: event.name,
+      arguments: event.arguments,
+      isNewMessage: this.isNewMessage
+    })
+    this.isNewMessage = false
   }
 
   private onToolStart(event: ToolStartEvent) {
