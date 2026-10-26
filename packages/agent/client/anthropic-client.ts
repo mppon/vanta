@@ -100,6 +100,7 @@ class AnthropicClient implements ModelClient {
       max_tokens: options.maxOutputTokens,
       tools: tools,
       system,
+      cache_control: { type: 'ephemeral' },
       output_config: { effort: this.currentReasoningEffort }
     },
       {
