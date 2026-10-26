@@ -82,7 +82,7 @@ export interface ToolCallYieldBlocks {
 }
 
 export interface MessageYieldBlocks {
-    type: 'message_stop'
+    type: 'message_end'
     content_blocks: unknown[]
     out: {
         stop_reason: string

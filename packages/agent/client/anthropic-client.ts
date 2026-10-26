@@ -179,7 +179,7 @@ class AnthropicClient implements ModelClient {
     }
 
     yield {
-      type: 'message_stop',
+      type: 'message_end',
       content_blocks: message.content,
       out
     }

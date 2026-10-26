@@ -152,7 +152,7 @@ class VantaAgent {
           if (event.type === 'text') {
             this.listeners.forEach(listener => listener.onTexting(event.partial, event.blockId))
           }
-          if (event.type === 'message_stop') {
+          if (event.type === 'message_end') {
             stopReason = event.out.stop_reason
             this.messages.push({
               role: 'assistant',

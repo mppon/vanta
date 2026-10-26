@@ -137,7 +137,7 @@ class OpenAIResponsesClient implements ModelClient {
         || item.status === 'completed')
     const usage = response.usage
     return {
-      type: 'message_stop',
+      type: 'message_end',
       content_blocks: response.output,
       out: {
         stop_reason: this.getStopReason(response, toolCalls.length > 0),
