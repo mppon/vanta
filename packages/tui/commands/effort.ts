@@ -7,7 +7,6 @@ import type { TuiCommand } from './types'
 interface EffortCommandActions {
   agent: Pick<VantaAgent, 'getModelSettings' | 'setReasoningEffort'>
   showSelector(create: SelectorFactory): void
-  showMessage(message: string): void
 }
 
 /** 创建包含补全元数据、参数约束和执行入口的 effort slash command。 */
@@ -17,7 +16,6 @@ function createEffortCommand(actions: EffortCommandActions): TuiCommand {
     description: 'Open the model reasoning effort selector',
     execute(argumentText) {
       if (argumentText.trim()) {
-        actions.showMessage('Command /effort does not accept arguments.')
         return
       }
       actions.showSelector(done => {
@@ -26,7 +24,6 @@ function createEffortCommand(actions: EffortCommandActions): TuiCommand {
           REASONING_EFFORTS,
           effort => {
             actions.agent.setReasoningEffort(effort)
-            actions.showMessage(`Reasoning effort set to ${effort}.`)
             done()
           },
           done

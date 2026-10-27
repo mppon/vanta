@@ -1,15 +1,11 @@
 import type { SlashCommand } from '@earendil-works/pi-tui'
 import type { TuiCommand } from './types'
 
-type UnknownCommandHandler = (commandName: string) => void
-
 class SlashCommandRegistry {
   private readonly commands: TuiCommand[]
-  private readonly onUnknownCommand: UnknownCommandHandler
 
-  constructor(commands: TuiCommand[], onUnknownCommand: UnknownCommandHandler) {
+  constructor(commands: TuiCommand[]) {
     this.commands = commands
-    this.onUnknownCommand = onUnknownCommand
   }
 
   public getAutocompleteCommands(): SlashCommand[] {
@@ -28,7 +24,6 @@ class SlashCommandRegistry {
     const argumentText = commandMatch?.[2] ?? ''
     const command = this.commands.find(item => item.name === commandName)
     if (!command) {
-      this.onUnknownCommand(commandName)
       return true
     }
 

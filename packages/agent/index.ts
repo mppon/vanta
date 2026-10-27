@@ -26,7 +26,6 @@ interface AgentListener {
   onThinking: (content: string, blockId: string | number) => void
   onToolCall: (event: ToolCallEvent) => void
   onToolStart: (event: ToolStartEvent) => void
-  onStop: (stopReason: string) => void
 }
 
 class VantaAgent {
@@ -191,9 +190,6 @@ class VantaAgent {
         }
 
         if (toolCalls.length === 0) {
-          if (stopReason) {
-            this.listeners.forEach(listener => listener.onStop(stopReason))
-          }
           break
         }
       }

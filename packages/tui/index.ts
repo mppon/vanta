@@ -4,8 +4,7 @@ import {
   ScrollView,
   TuiAltScreen,
   VStack,
-  CancellableLoader,
-  Text
+  CancellableLoader
 } from "@earendil-works/pi-tui";
 import type { ToolCallEvent, ToolStartEvent, VantaAgent } from "../agent";
 import { MessagesBoard } from './components/chat/MessagesBoard'
@@ -26,7 +25,6 @@ class VantaUI {
   private selectorHost: SelectorHost
   private loader?: CancellableLoader
   private isNewMessage: boolean
-  private stopText: Text
   private footer: Footer
   private commandRegistry: SlashCommandRegistry
 
@@ -36,38 +34,26 @@ class VantaUI {
     this.tui = new TuiAltScreen(terminal);
     this.loaderContainer = new Container();
     this.msgboard = new MessagesBoard(this.tui)
-    this.commandRegistry = new SlashCommandRegistry(
-      [
-        createEffortCommand({
-          agent,
-          showSelector: create => this.selectorHost.show(create),
-          showMessage: message => this.showStatus(message)
-        })
-      ],
-      commandName => this.showStatus(`Unknown command: /${commandName}`)
-    )
+    this.commandRegistry = new SlashCommandRegistry([
+      createEffortCommand({
+        agent,
+        showSelector: create => this.selectorHost.show(create)
+      })
+    ])
     this.editor = new EditorComponent(
       this.tui,
       (text) => this.onSubmit(text),
       () => this.agent.abort(),
-      () => {
-        const expanded = this.msgboard.toggleThinking()
-        this.showStatus(`Thinking blocks ${expanded ? 'expanded' : 'collapsed'}.`)
-      },
-      () => {
-        const expanded = this.msgboard.toggleTools()
-        this.showStatus(`Tool blocks ${expanded ? 'expanded' : 'collapsed'}.`)
-      },
+      () => this.msgboard.toggleThinking(),
+      () => this.msgboard.toggleTools(),
       this.commandRegistry.getAutocompleteCommands()
     )
     this.selectorHost = new SelectorHost(this.tui, this.editor)
-    this.stopText = new Text("", 1, 1, (text) => chalk.bgGray(text));
     this.footer = new Footer(agent)
     const controls = new Container()
     controls.addChild(this.loaderContainer)
     controls.addChild(this.selectorHost)
     controls.addChild(this.footer)
-    controls.addChild(this.stopText)
     this.tui.setLayoutRoot(new VStack([
       {
         component: new ScrollView(this.msgboard, {
@@ -99,8 +85,7 @@ class VantaUI {
       onTexting: this.onTexting.bind(this),
       onThinking: this.onThinking.bind(this),
       onToolCall: this.onToolCall.bind(this),
-      onToolStart: this.onToolStart.bind(this),
-      onStop: this.onStop.bind(this)
+      onToolStart: this.onToolStart.bind(this)
     })
   }
 
@@ -128,7 +113,6 @@ class VantaUI {
     this.showLoader('Thinking...')
   }
   private onStart() {
-    this.stopText.setText(``)
     this.isNewMessage = true
     this.showLoader('Running...')
   }
@@ -148,11 +132,6 @@ class VantaUI {
     this.showLoader(`${event.displayName}...`)
   }
 
-  private onStop(stopReason: string) {
-    this.showStatus(`Stop Reason: ${stopReason}`)
-  }
-
-
   private async onSubmit(text: string) {
     try {
       /** 去除输入首尾空白后再进行命令匹配或发送消息。 */
@@ -168,7 +147,7 @@ class VantaUI {
       try {
         await this.agent.run(user_msg)
       } catch (error) {
-        /** SDK 请求抛出的错误直接显示在对话中，避免底部状态被后续更新覆盖。 */
+        /** SDK 请求抛出的错误直接显示在对话中。 */
         const content = error instanceof Error ? error.message : String(error)
         this.msgboard.appendMessages({ role: 'error', content })
       } finally {
@@ -176,14 +155,10 @@ class VantaUI {
         this.editor.setDisabled(false)
       }
     } catch (error) {
-      this.showStatus(`Error: ${error instanceof Error ? error.message : String(error)}`)
+      /** 命令或提交失败时在对话中保留错误，避免异常被静默丢弃。 */
+      const content = error instanceof Error ? error.message : String(error)
+      this.msgboard.appendMessages({ role: 'error', content })
     }
-  }
-
-  /** 统一更新底部状态文本并触发界面刷新。 */
-  private showStatus(message: string) {
-    this.stopText.setText(message)
-    this.tui.requestRender()
   }
 
   // 仅在模型消息开始后创建并挂载 Loader，避免空闲时占用界面布局。
