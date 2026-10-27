@@ -167,6 +167,10 @@ class VantaUI {
 
       try {
         await this.agent.run(user_msg)
+      } catch (error) {
+        /** SDK 请求抛出的错误直接显示在对话中，避免底部状态被后续更新覆盖。 */
+        const content = error instanceof Error ? error.message : String(error)
+        this.msgboard.appendMessages({ role: 'error', content })
       } finally {
         this.hideLoader()
         this.editor.setDisabled(false)
