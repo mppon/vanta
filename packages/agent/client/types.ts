@@ -62,33 +62,30 @@ export interface ModelRequestOptions {
 }
 
 export interface MessageFlagBlocks {
-    type: 'message_start'
+    type: 'start'
 }
 
 export interface ContentYieldBlocks {
-    type: 'text' | 'thinking'
+    type: 'text_delta' | 'thinking_delta'
     blockId: string | number
     partial: string
     content: string
 }
 
-export interface ToolCallYieldBlocks {
-    type: 'tool_call'
-    tools: Array<{
-        id: string
-        name: string
-        arguments: unknown
-    }>
+export interface ModelToolCall {
+    id: string
+    name: string
+    arguments: unknown
 }
 
 export interface MessageYieldBlocks {
-    type: 'message_end'
+    type: 'end'
     content_blocks: unknown[]
     out: {
         stop_reason: string
         /** 仅完整结束且允许执行工具的响应为 true。 */
         canExecuteToolCalls: boolean
-        toolCalls: ToolCallYieldBlocks['tools']
+        toolCalls: ModelToolCall[]
         usage: {
             total_tokens?: number
             input_tokens?: number
@@ -99,4 +96,4 @@ export interface MessageYieldBlocks {
     }
 }
 
-export type YieldBlocks = ContentYieldBlocks | ToolCallYieldBlocks | MessageYieldBlocks | MessageFlagBlocks
+export type YieldBlocks = ContentYieldBlocks | MessageYieldBlocks | MessageFlagBlocks

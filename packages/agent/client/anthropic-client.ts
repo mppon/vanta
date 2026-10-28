@@ -114,7 +114,7 @@ class AnthropicClient implements ModelClient {
     for await (const chunk of stream) {
       if (chunk.type === 'message_start') {
         yield {
-          type: 'message_start'
+          type: 'start'
         }
         continue
       }
@@ -134,7 +134,7 @@ class AnthropicClient implements ModelClient {
         const partial = (thinkingPartials.get(chunk.index) ?? '') + chunk.delta.thinking
         thinkingPartials.set(chunk.index, partial)
         yield {
-          type: 'thinking',
+          type: 'thinking_delta',
           blockId: chunk.index,
           content: chunk.delta.thinking,
           partial
@@ -143,7 +143,7 @@ class AnthropicClient implements ModelClient {
         const partial = (textPartials.get(chunk.index) ?? '') + chunk.delta.text
         textPartials.set(chunk.index, partial)
         yield {
-          type: 'text',
+          type: 'text_delta',
           blockId: chunk.index,
           content: chunk.delta.text,
           partial
@@ -179,7 +179,7 @@ class AnthropicClient implements ModelClient {
     }
 
     yield {
-      type: 'message_end',
+      type: 'end',
       content_blocks: message.content,
       out
     }

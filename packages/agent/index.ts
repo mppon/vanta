@@ -142,16 +142,16 @@ class VantaAgent {
           maxOutputTokens,
           signal
         })) {
-          if (event.type === 'message_start') {
+          if (event.type === 'start') {
             this.listeners.forEach(listener => listener.onStart())
           }
-          if (event.type === 'thinking') {
+          if (event.type === 'thinking_delta') {
             this.listeners.forEach(listener => listener.onThinking(event.partial, event.blockId))
           }
-          if (event.type === 'text') {
+          if (event.type === 'text_delta') {
             this.listeners.forEach(listener => listener.onTexting(event.partial, event.blockId))
           }
-          if (event.type === 'message_end') {
+          if (event.type === 'end') {
             stopReason = event.out.stop_reason
             this.messages.push({
               role: 'assistant',

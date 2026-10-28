@@ -137,7 +137,7 @@ class OpenAIResponsesClient implements ModelClient {
         || item.status === 'completed')
     const usage = response.usage
     return {
-      type: 'message_end',
+      type: 'end',
       content_blocks: response.output,
       out: {
         stop_reason: this.getStopReason(response, toolCalls.length > 0),
@@ -183,7 +183,7 @@ class OpenAIResponsesClient implements ModelClient {
 
     for await (const event of stream) {
       if (event.type === 'response.created') {
-        yield { type: 'message_start' }
+        yield { type: 'start' }
         continue
       }
 
@@ -192,7 +192,7 @@ class OpenAIResponsesClient implements ModelClient {
         const partial = (textPartials.get(key) ?? '') + event.delta
         textPartials.set(key, partial)
         yield {
-          type: 'text',
+          type: 'text_delta',
           blockId: key,
           content: event.delta,
           partial
@@ -205,7 +205,7 @@ class OpenAIResponsesClient implements ModelClient {
         const partial = (thinkingPartials.get(key) ?? '') + event.delta
         thinkingPartials.set(key, partial)
         yield {
-          type: 'thinking',
+          type: 'thinking_delta',
           blockId: key,
           content: event.delta,
           partial
@@ -218,7 +218,7 @@ class OpenAIResponsesClient implements ModelClient {
         const partial = (thinkingPartials.get(key) ?? '') + event.delta
         thinkingPartials.set(key, partial)
         yield {
-          type: 'thinking',
+          type: 'thinking_delta',
           blockId: key,
           content: event.delta,
           partial
