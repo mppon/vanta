@@ -1,44 +1,32 @@
-# Vanta 项目开发指南
+# Vanta Project Development Guide
 
-## 项目背景
+## Overview
 
-Vanta 是一个使用 TypeScript 和 Node.js 开发的 Coding Agent MVP。它通过统一的 Agent 层连接大语言模型，为模型提供文件读取、内容搜索、代码编辑、命令执行等工具，并通过终端交互界面完成用户与 Agent 之间的对话。
+Vanta is a TypeScript/Node.js coding agent with a terminal UI. The CLI assembles a model client, an agent, and seven local tools. It supports the OpenAI Responses API and Anthropic Messages API; provider configuration comes from environment variables.
 
-项目当前支持 OpenAI Responses API 和 Anthropic Messages API，并通过环境变量选择模型供应商及相关配置。
+## Repository Map
 
-## 项目结构
+- `src/index.ts`: CLI entry point; loads `.env`, selects the provider, registers tools, builds the system prompt, and starts the TUI.
+- `src/prompt/system-prompt.ts`: base prompt, enabled-tool descriptions, and project instructions. At startup it loads nonempty `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, and `CLAUDE.MD` from the **current working directory** in that order; it does not recursively search subdirectories.
+- `packages/agent/index.ts`: conversation loop, streamed model events, tool-call execution, cancellation, and context management. `client/` contains the model-client interface and the OpenAI/Anthropic adapters; `context-budget.ts` and `compaction.ts` handle token budgets and conversation summaries.
+- `packages/tool/base.ts` and `packages/tool/index.ts`: tool contracts, registration, argument parsing/schema validation, execution, and tool results. `bash/`, `read/`, `write/`, `edit/`, `grep/`, `find/`, and `ls/` implement the built-in tools; `utils/` holds shared helpers.
+- `packages/tui/index.ts`: terminal UI and agent event handling. `components/` contains chat/editor/footer widgets, `commands/` contains slash commands (currently `/effort`), and `keybindings.ts` defines custom shortcuts.
+- `tests/`: intended location for `*.test.ts` tests; currently contains no test files.
+- `dist/`: generated build output. `package.json`, `tsconfig.json`, `tsdown.config.ts`, and `pnpm-workspace.yaml` define scripts, type checking, building, and the workspace.
 
-```text
-.
-├── src/
-│   ├── index.ts              # CLI 入口，负责组装模型、工具、Agent 和 TUI
-│   └── prompt/               # system prompt 的构建与项目指令加载
-├── packages/
-│   ├── agent/                # Agent 核心逻辑、消息循环和模型客户端
-│   │   └── client/           # OpenAI、Anthropic 客户端及统一接口
-│   ├── tool/                 # Agent 可调用的工具及公共工具基础设施
-│   │   ├── bash/             # Bash 命令执行
-│   │   ├── read/             # 文件读取
-│   │   ├── write/            # 文件写入
-│   │   ├── edit/             # 文件精确编辑
-│   │   ├── grep/             # 内容搜索
-│   │   ├── find/             # 文件查找
-│   │   └── ls/               # 目录浏览
-│   └── tui/                  # 终端交互界面、命令和 UI 组件
-├── dist/                     # 构建产物，不应直接修改
-├── package.json              # 项目脚本与依赖配置
-├── pnpm-workspace.yaml       # pnpm workspace 配置
-├── tsconfig.json             # TypeScript 配置
-└── tsdown.config.ts          # 构建配置
-```
+## Running and Configuration
 
-## 开发约定
+- Use a Node.js version compatible with `^20.19.0 || >=22.12.0` and install dependencies with `pnpm install`.
+- Set `VANTA_PROVIDER` to `openai` or `anthropic` (defaults to OpenAI for any other value). Configure the selected provider with `OPENAI_API_KEY`, `OPENAI_MODEL`, and optionally `OPENAI_BASE_URL`, or the corresponding `ANTHROPIC_*` variables. See `.env.examle` (the filename is spelled this way in the repository). Do not commit `.env` or credentials.
+- `pnpm start` runs the CLI from source with `tsx`; `pnpm run build` builds the executable into `dist/`. Run the CLI from the project directory when you want this `AGENTS.md` included in its prompt.
 
-- 使用 TypeScript，并保持严格类型检查通过。
-- 新增或修改代码时，尽量延续现有模块边界和代码风格。
-- 代码注释使用中文。
-- 不要直接修改 `dist/` 和 `node_modules/` 中的内容。
-- 修改完成后，根据改动范围运行以下检查：
+## Development Guidelines
+
+- Use TypeScript and preserve the existing module boundaries and local code style. Write code comments in Chinese.
+- Keep provider-specific API details in `packages/agent/client/`; use the shared `ModelClient` interface for agent behavior. When adding a tool, define it with the existing `BaseTool` contract and JSON input schema, export/register it through `packages/tool/index.ts` and `src/index.ts`, and let the prompt derive its description from registered tool definitions.
+- Keep user-facing TUI behavior in `packages/tui/`; route model output and tool activity through agent events rather than calling the UI from the agent.
+- Do not edit `dist/` or `node_modules/` directly. Do not modify `README.md` unless the user explicitly requests it.
+- After code changes, run checks appropriate to the scope:
 
 ```bash
 pnpm run typecheck
@@ -46,4 +34,4 @@ pnpm test
 pnpm run build
 ```
 
-- 开发过程中暂时不要修改 `README.md`。只有用户明确要求修改时，才可以更新该文件。
+`pnpm test` targets `tests/*.test.ts`; the test directory is currently empty, so this command may fail until tests are added. For documentation-only changes, code checks are optional.
