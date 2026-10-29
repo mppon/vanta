@@ -1,6 +1,7 @@
 import { readdir as fsReaddir, stat as fsStat } from 'node:fs/promises'
 import path from 'node:path'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import { assertIntegerAtLeast } from '../utils/number-validation'
 import { pathExists, resolveToCwd } from '../utils/path-utils'
 import {
   DEFAULT_MAX_BYTES,
@@ -52,8 +53,10 @@ export class LsTool extends BaseTool<LsInput> {
           description: '要列出的目录，默认为当前目录'
         },
         limit: {
-          type: 'number',
-          description: `最多返回的条目数，默认 ${DEFAULT_LIMIT}`
+          type: 'integer',
+          minimum: 1,
+          maximum: Number.MAX_SAFE_INTEGER,
+          description: `最多返回的条目数（正整数），默认 ${DEFAULT_LIMIT}`
         }
       }
     }
@@ -81,6 +84,8 @@ export class LsTool extends BaseTool<LsInput> {
 
       void (async () => {
         try {
+          assertIntegerAtLeast(input.limit, 'limit', 1)
+
           // 将默认路径 `.` 或调用方路径解析到 cwd。
           const directoryPath = resolveToCwd(input.path || '.', this.cwd)
           const effectiveLimit = input.limit ?? DEFAULT_LIMIT

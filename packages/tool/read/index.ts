@@ -1,6 +1,7 @@
 import { constants } from 'node:fs'
 import { access as fsAccess, readFile as fsReadFile } from 'node:fs/promises'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import { assertIntegerAtLeast } from '../utils/number-validation'
 import { resolveReadPathAsync } from '../utils/path-utils'
 import {
   DEFAULT_MAX_BYTES,
@@ -49,12 +50,16 @@ export class ReadFileTool extends BaseTool<ReadFileInput> {
           description: '要读取的文件路径（相对路径或绝对路径）'
         },
         offset: {
-          type: 'number',
-          description: '开始读取的行号，从 1 开始'
+          type: 'integer',
+          minimum: 1,
+          maximum: Number.MAX_SAFE_INTEGER,
+          description: '开始读取的行号，从 1 开始（正整数）'
         },
         limit: {
-          type: 'number',
-          description: '最多读取的行数'
+          type: 'integer',
+          minimum: 1,
+          maximum: Number.MAX_SAFE_INTEGER,
+          description: '最多读取的行数（正整数）'
         }
       },
       required: ['path']
@@ -87,6 +92,9 @@ export class ReadFileTool extends BaseTool<ReadFileInput> {
 
       void (async () => {
         try {
+          assertIntegerAtLeast(input.offset, 'offset', 1)
+          assertIntegerAtLeast(input.limit, 'limit', 1)
+
           // 将相对路径解析到 cwd，同时兼容 Pi 支持的特殊路径写法和文件名变体。
           const absolutePath = await resolveReadPathAsync(input.path, this.cwd)
           if (aborted) return

@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
 import { resolveToCwd } from '../utils/path-utils'
 import { ensureRipgrep } from '../utils/managed-tool-manager'
+import { assertIntegerAtLeast } from '../utils/number-validation'
 import {
   DEFAULT_MAX_BYTES,
   formatSize,
@@ -81,12 +82,16 @@ export class GrepTool extends BaseTool<GrepInput> {
           description: '是否将 pattern 作为普通字符串而不是正则表达式，默认 false'
         },
         context: {
-          type: 'number',
-          description: '每个匹配前后展示的上下文行数，默认 0'
+          type: 'integer',
+          minimum: 0,
+          maximum: Number.MAX_SAFE_INTEGER,
+          description: '每个匹配前后展示的上下文行数（非负整数），默认 0'
         },
         limit: {
-          type: 'number',
-          description: `最多返回的匹配数，默认 ${DEFAULT_LIMIT}`
+          type: 'integer',
+          minimum: 1,
+          maximum: Number.MAX_SAFE_INTEGER,
+          description: `最多返回的匹配数（正整数），默认 ${DEFAULT_LIMIT}`
         }
       },
       required: ['pattern']
@@ -129,6 +134,9 @@ export class GrepTool extends BaseTool<GrepInput> {
 
       void (async () => {
         try {
+          assertIntegerAtLeast(input.context, 'context', 0)
+          assertIntegerAtLeast(input.limit, 'limit', 1)
+
           // 优先使用已有 ripgrep，缺失时尝试下载 Pi 同样使用的工具。
           const ripgrepPath = await ensureRipgrep()
           if (settled) return
@@ -150,8 +158,8 @@ export class GrepTool extends BaseTool<GrepInput> {
           }
           if (settled) return
 
-          const contextValue = input.context && input.context > 0 ? input.context : 0
-          const effectiveLimit = Math.max(1, input.limit ?? DEFAULT_LIMIT)
+          const contextValue = input.context ?? 0
+          const effectiveLimit = input.limit ?? DEFAULT_LIMIT
 
           /** 将 ripgrep 路径格式化为相对搜索目录的 POSIX 路径或文件名。 */
           const formatPath = (filePath: string): string => {

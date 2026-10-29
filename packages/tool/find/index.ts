@@ -3,6 +3,7 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
 import { ensureFd } from '../utils/managed-tool-manager'
+import { assertIntegerAtLeast } from '../utils/number-validation'
 import { pathExists, resolveToCwd } from '../utils/path-utils'
 import {
   DEFAULT_MAX_BYTES,
@@ -74,8 +75,10 @@ export class FindTool extends BaseTool<FindInput> {
           description: '搜索目录，默认为当前目录'
         },
         limit: {
-          type: 'number',
-          description: `最多返回的结果数，默认 ${DEFAULT_LIMIT}`
+          type: 'integer',
+          minimum: 1,
+          maximum: Number.MAX_SAFE_INTEGER,
+          description: `最多返回的结果数（正整数），默认 ${DEFAULT_LIMIT}`
         }
       },
       required: ['pattern']
@@ -119,6 +122,8 @@ export class FindTool extends BaseTool<FindInput> {
 
       void (async () => {
         try {
+          assertIntegerAtLeast(input.limit, 'limit', 1)
+
           const searchPath = resolveToCwd(input.path || '.', this.cwd)
           const effectiveLimit = input.limit ?? DEFAULT_LIMIT
 
