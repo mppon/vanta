@@ -145,6 +145,7 @@ class VantaUI {
       this.msgboard.appendMessages(user_msg)
 
       try {
+        this.showLoader('Connecting...')
         await this.agent.run(user_msg)
       } catch (error) {
         /** SDK 请求抛出的错误直接显示在对话中。 */
