@@ -110,17 +110,28 @@ export class GrepTool extends BaseTool<GrepInput> {
       }
 
       let settled = false
+      let stopChildProcess: (() => void) | undefined
+      let closeLineReader: (() => void) | undefined
       /** 确保子进程的 error、close 和外层异常只结算一次 Promise。 */
       const settle = (operation: () => void): void => {
         if (settled) return
         settled = true
+        signal?.removeEventListener('abort', onAbort)
+        closeLineReader?.()
         operation()
       }
+      /** 从准备阶段起响应取消，避免异步检查结束后继续启动搜索。 */
+      const onAbort = (): void => {
+        stopChildProcess?.()
+        settle(() => reject(new Error('Operation aborted')))
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
 
       void (async () => {
         try {
           // 优先使用已有 ripgrep，缺失时尝试下载 Pi 同样使用的工具。
           const ripgrepPath = await ensureRipgrep()
+          if (settled) return
           if (!ripgrepPath) {
             settle(() => reject(
               new Error('ripgrep (rg) is not available and could not be downloaded')
@@ -137,6 +148,7 @@ export class GrepTool extends BaseTool<GrepInput> {
             settle(() => reject(new Error(`Path not found: ${searchPath}`)))
             return
           }
+          if (settled) return
 
           const contextValue = input.context && input.context > 0 ? input.context : 0
           const effectiveLimit = Math.max(1, input.limit ?? DEFAULT_LIMIT)
@@ -181,16 +193,11 @@ export class GrepTool extends BaseTool<GrepInput> {
           let matchCount = 0
           let matchLimitReached = false
           let linesTruncated = false
-          let aborted = false
           let killedDueToLimit = false
           const outputLines: string[] = []
           const matches: GrepMatch[] = []
 
-          /** 关闭行读取器并移除取消监听。 */
-          const cleanup = (): void => {
-            lineReader.close()
-            signal?.removeEventListener('abort', onAbort)
-          }
+          closeLineReader = () => lineReader.close()
 
           /** 停止 ripgrep，并记录是否因为达到匹配上限。 */
           const stopChild = (dueToLimit = false): void => {
@@ -199,14 +206,7 @@ export class GrepTool extends BaseTool<GrepInput> {
               child.kill()
             }
           }
-
-          /** 将工具取消信号传递给 ripgrep 子进程。 */
-          const onAbort = (): void => {
-            aborted = true
-            stopChild()
-          }
-
-          signal?.addEventListener('abort', onAbort, { once: true })
+          stopChildProcess = () => stopChild()
           child.stderr.on('data', chunk => {
             stderr += chunk.toString()
           })
@@ -268,16 +268,14 @@ export class GrepTool extends BaseTool<GrepInput> {
           })
 
           child.on('error', error => {
-            cleanup()
             settle(() => reject(new Error(`Failed to run ripgrep: ${error.message}`)))
           })
 
           child.on('close', async code => {
-            cleanup()
-            if (aborted) {
-              settle(() => reject(new Error('Operation aborted')))
-              return
-            }
+            stopChildProcess = undefined
+            closeLineReader?.()
+            closeLineReader = undefined
+            if (settled) return
             if (!killedDueToLimit && code !== 0 && code !== 1) {
               const errorMessage = stderr.trim() || `ripgrep exited with code ${code}`
               settle(() => reject(new Error(errorMessage)))
@@ -290,6 +288,7 @@ export class GrepTool extends BaseTool<GrepInput> {
 
             // 没有上下文时直接使用 rg 返回的行；需要上下文时读取原文件。
             for (const match of matches) {
+              if (settled) return
               if (contextValue === 0 && match.lineText !== undefined) {
                 const relativePath = formatPath(match.filePath)
                 const sanitized = match.lineText
@@ -303,6 +302,7 @@ export class GrepTool extends BaseTool<GrepInput> {
                 outputLines.push(...await formatBlock(match.filePath, match.lineNumber))
               }
             }
+            if (settled) return
 
             // 匹配数已经单独限制，因此这里只应用 50KB 字节截断。
             const truncation = truncateHead(outputLines.join('\n'), {
