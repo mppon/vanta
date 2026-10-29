@@ -180,6 +180,7 @@ class OpenAIResponsesClient implements ModelClient {
 
     const textPartials = new Map<string, string>()
     const thinkingPartials = new Map<string, string>()
+    let receivedTerminalResponse = false
 
     for await (const event of stream) {
       if (event.type === 'response.created') {
@@ -228,6 +229,7 @@ class OpenAIResponsesClient implements ModelClient {
 
       if (event.type === 'response.completed'
         || event.type === 'response.incomplete') {
+        receivedTerminalResponse = true
         yield this.formatMessageStop(event.response)
         continue
       }
@@ -239,6 +241,10 @@ class OpenAIResponsesClient implements ModelClient {
       if (event.type === 'error') {
         throw new Error(event.message)
       }
+    }
+
+    if (!receivedTerminalResponse && !options.signal?.aborted) {
+      throw new Error('OpenAI Responses stream ended without a terminal response event.')
     }
   }
   public formatMessagesToText(messages: AgentMessage[]) {

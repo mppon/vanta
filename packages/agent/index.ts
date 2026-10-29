@@ -132,6 +132,7 @@ class VantaAgent {
 
         const toolCalls: ToolCall[] = []
         let stopReason: string | undefined
+        let receivedEnd = false
         const { tokens: usedTokens } = estimateContextTokens(this.messages, this.tools)
         const maxOutputTokens = calculateMaxOutputTokens(
           this.client.contextWindow,
@@ -152,6 +153,7 @@ class VantaAgent {
             this.listeners.forEach(listener => listener.onTexting(event.partial, event.blockId))
           }
           if (event.type === 'end') {
+            receivedEnd = true
             stopReason = event.out.stop_reason
             this.messages.push({
               role: 'assistant',
@@ -183,6 +185,9 @@ class VantaAgent {
         }
 
         if (signal.aborted) break
+        if (!receivedEnd) {
+          throw new Error('Model stream ended without a terminal response.')
+        }
 
         // 响应达到 token 上限时额外尝试一次压缩，为后续请求释放上下文。
         if (stopReason === 'max_tokens') {
