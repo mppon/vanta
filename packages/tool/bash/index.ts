@@ -47,7 +47,7 @@ export interface BashOperations {
       timeout?: number
       env?: NodeJS.ProcessEnv
     }
-  ) => Promise<{ exitCode: number | null }>
+  ) => Promise<{ exitCode: number | null, signal?: NodeJS.Signals | null }>
 }
 
 export interface BashSpawnContext {
@@ -130,10 +130,10 @@ export function createLocalBashOperations(options: { shellPath?: string } = {}):
         }
 
         // 等待 shell 退出；分离后代持有输出句柄时采用短暂空闲窗口收尾。
-        const exitCode = await waitForChildProcess(child)
+        const exit = await waitForChildProcess(child)
         if (signal?.aborted) throw new Error('aborted')
         if (timedOut) throw new Error(`timeout:${timeout}`)
-        return { exitCode }
+        return exit
       } finally {
         if (timeoutHandle) clearTimeout(timeoutHandle)
         signal?.removeEventListener('abort', onAbort)
@@ -247,6 +247,7 @@ export class BashTool extends BaseTool<BashInput> {
     }
 
     let exitCode: number | null
+    let exitSignal: NodeJS.Signals | null | undefined
     try {
       // operations 可以替换为 SSH 等远程后端，但必须通过 onData 流式返回输出。
       const result = await this.operations.exec(spawnContext.command, spawnContext.cwd, {
@@ -256,6 +257,7 @@ export class BashTool extends BaseTool<BashInput> {
         env: spawnContext.env
       })
       exitCode = result.exitCode
+      exitSignal = result.signal
     } catch (error) {
       const snapshot = await finishOutput()
       const formatted = formatOutput(snapshot, output.getLastLineBytes(), '')
@@ -274,7 +276,15 @@ export class BashTool extends BaseTool<BashInput> {
 
     const snapshot = await finishOutput()
     const formatted = formatOutput(snapshot, output.getLastLineBytes())
-    if (exitCode !== 0 && exitCode !== null) {
+    if (exitCode === null) {
+      throw new Error(appendStatus(
+        formatted.text,
+        exitSignal
+          ? `Command terminated by ${exitSignal}`
+          : 'Command terminated without an exit code'
+      ))
+    }
+    if (exitCode !== 0) {
       throw new Error(appendStatus(
         formatted.text,
         `Command exited with code ${exitCode}`
