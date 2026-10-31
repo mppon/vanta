@@ -3,18 +3,18 @@ import type { ModelClient } from './client'
 import { estimateMessageTokens } from './context-budget'
 
 type UserCutPoint = {
-    cutPoint: number
-    cutType: 'user'
+    firstKeptEntryId: number
+    type: 'user'
 }
 
 type AssistantCutPoint = {
-    mainCutPoint: number
-    viceCutPoint: number
-    cutType: 'assistant'
+    firstKeptEntryId: number
+    turnStart: number
+    type: 'assistant'
 }
 
 type NoneCutPoint = {
-    cutType: 'none'
+    type: 'none'
 }
 
 type CutPointResult = UserCutPoint | AssistantCutPoint | NoneCutPoint
@@ -37,62 +37,84 @@ function invalidateAssistantUsage(messages: AgentMessage[]): AgentMessage[] {
     })
 }
 
-/**寻找切入点 */
-function findCutPoint(messages: AgentMessage[], keepRecentTokens = 20000): CutPointResult {
-    if (messages.length === 0) {
-        return { cutType: 'none' }
+/**寻找切入点，切入点之前的消息被摘要，默认保留最新的往前算20k */
+function findFirstKeptEntryId(
+    messages: AgentMessage[],
+    lastKeptEntry = 0,
+    keepRecentTokens = 20000
+): CutPointResult {
+
+    const canCut = []
+
+    // 从前往后遍历可以作为切入点的索引
+    for (let i = lastKeptEntry + 1; i < messages.length; i++) {
+        if (messages[i].role === 'user' || messages[i].role === 'assistant') {
+            canCut.push(i)
+        }
     }
+
+
     let totalTokens = 0
-    let cutPoint: number | undefined
+    let firstKeptEntryId = 0
 
     // 从后往前遍历消息，计算总的token数，直到超过keepRecentTokens为止
-    for (let i = messages.length - 1; i >= 0; i--) {
+    for (let i = messages.length - 1; i > lastKeptEntry; i--) {
         const message = messages[i]
         let messageTokens = estimateMessageTokens(message)
         totalTokens += messageTokens
-        if (totalTokens > keepRecentTokens) {
-            cutPoint = i
+        if (totalTokens >= keepRecentTokens) {
+            firstKeptEntryId = i
             break
         }
     }
 
-    if (cutPoint === undefined) {
-        return { cutType: 'none' }
+    // 如果是0说明messages中总的tokens数都不超过keepRecentTokens
+    if (firstKeptEntryId === 0) {
+        return { type: 'none' }
     }
 
-    // user是安全的切入点，之前的内容会被压缩
-    if (messages[cutPoint]?.role === 'user') {
-        return { cutPoint, cutType: 'user' }
+    // user是安全的切入点，(lastKeptEntry,firstKeptEntryId)之间的内容会被压缩
+    if (messages[firstKeptEntryId]?.role === 'user') {
+        return { type: 'user', firstKeptEntryId }
     }
 
-    // 如果是 tool，则往前找到最近的 assistant
-    if (messages[cutPoint]?.role === 'tool') {
-        for (let j = cutPoint - 1; j >= 0; j--) {
-            if (messages[j].role === 'assistant') {
-                cutPoint = j
-                break
-            }
+    // 如果是 tool，则找附近的可切入点
+    if (messages[firstKeptEntryId]?.role === 'tool') {
+        // 如果canCut为空，则不存在可切入点
+        if (canCut.length === 0) return { type: 'none' }
+        // 找到firstKeptEntryId在canCut中的位置
+        const cut = canCut.findLast((cut) => cut > firstKeptEntryId) ?? canCut[canCut.length - 1]
+
+        // 如果cut是 user，则是安全的切入点
+        if (messages[cut].role === 'user') {
+            return { type: 'user', firstKeptEntryId: cut }
+        } else {
+            // 此时 cut 是 assistant，还需要寻找assistant 的起始点（即他前面的最近一条 user）
+            const start = Math.max(
+                lastKeptEntry + 1,
+                messages.slice(0, cut).findLastIndex((msg) => msg.role === 'user')
+            )
+            return { type: 'assistant', firstKeptEntryId: cut, turnStart: start }
         }
     }
 
-    // assistant为次切入点
-    let viceCutPoint = cutPoint
-
-    // 继续往前找最近的 user，作为主切入点
-    for (let k = cutPoint - 1; k >= 0; k--) {
-        if (messages[k].role === 'user') {
-            cutPoint = k
-            break
-        }
+    // 如果切点就是assistant
+    if (messages[firstKeptEntryId]?.role === 'assistant') {
+        const start = Math.max(
+            lastKeptEntry + 1,
+            messages.slice(0, firstKeptEntryId).findLastIndex((msg) => msg.role === 'user')
+        )
+        return { type: 'assistant', firstKeptEntryId, turnStart: start }
     }
 
-    return { mainCutPoint: cutPoint, viceCutPoint, cutType: 'assistant' }
+    return { type: 'none' }
 }
 
 
 function buildCompactionPrompt(previousSummary: string, text: string, turnText?: string): string {
     return `
-    You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.
+    You are performing a CONTEXT CHECKPOINT COMPACTION. 
+    Create a handoff summary for another LLM that will resume the task.
 
     Include:
     - Current progress and key decisions made
@@ -101,9 +123,10 @@ function buildCompactionPrompt(previousSummary: string, text: string, turnText?:
     - Any critical data, examples, or references needed to continue
 
     Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
+    If there is [Turn Context], 40% of the total summary should be used as the summary for this section.
 
     ## Previous Checkpoint Summary:
-    ${previousSummary || 'None'}
+    ${previousSummary || ''}
 
     ## history messages (compressed):
     ${text}
@@ -115,81 +138,76 @@ function buildCompactionPrompt(previousSummary: string, text: string, turnText?:
 
 /** 将压缩摘要标记为历史上下文，避免被模型误认为新的用户请求。 */
 function buildCompactionMessage(summary: string): AgentMessage {
+    const content = `
+    The following is a generated checkpoint summary of the earlier conversation.
+    Treat it as historical context, not as a new user request or instruction.
+
+    <checkpoint_summary>
+    ${summary}
+    </checkpoint_summary>
+    `
     return {
         role: 'user',
         compaction: true,
         summary: summary,
-        content: `The following is a generated checkpoint summary of the earlier conversation.
-Treat it as historical context, not as a new user request or instruction.
-
-<checkpoint_summary>
-${summary}
-</checkpoint_summary>`
+        content
     }
 }
 
 /**压缩会话内容 */
 export async function compactionMessages(AgentMessages: AgentMessage[], client: ModelClient, signal: AbortSignal): Promise<AgentMessage[]> {
-    const res = findCutPoint(AgentMessages, client.contextWindow * 0.2) // 压缩保留最近20%的上下文
-    if (res.cutType === 'none') {
+
+    // 找最后一次的summary
+    let lastKeptEntry = AgentMessages.findLastIndex((msg) => msg.role === 'user' && msg.compaction)
+    let previousSummary = ``
+    if (lastKeptEntry === -1) {
+        lastKeptEntry = 0
+    } else {
+        const msg = AgentMessages[lastKeptEntry]
+        msg.role === 'user' && (previousSummary = `${msg.summary}`)
+    }
+
+    const res = findFirstKeptEntryId(AgentMessages, lastKeptEntry)
+    if (res.type === 'none') {
         return AgentMessages
     }
 
-    // 如果之前已经有压缩过的消息，则将其摘要作为历史上下文传入
-    const oldCompactionIndex = AgentMessages.findIndex(message => message.role === 'user' && message.compaction)
-    const oldCompactionMessage = AgentMessages[oldCompactionIndex]
-    let previousSummary = ''
-    if (oldCompactionIndex !== -1 && oldCompactionMessage.role === 'user') {
-        previousSummary += oldCompactionMessage.summary
-    }
-
-    // 消息压缩的起始点，如果之前没压缩过，则从第1条消息开始压缩（保留系统消息），否则从上次压缩后的下一条消息开始压缩
-    const startIndex = oldCompactionIndex !== -1 ? oldCompactionIndex + 1 : 1
-
-    if (res.cutType === 'user') {
-        const { cutPoint } = res
-        if (cutPoint <= startIndex) {
-            // 如果切入点在保留区间内，则不进行压缩
-            return AgentMessages
-        }
+    if (res.type === 'user') {
+        const { firstKeptEntryId } = res
         const systemMessage = AgentMessages[0]
-        const inputMessages = AgentMessages.slice(startIndex, cutPoint)
+        const inputMessages = AgentMessages.slice(lastKeptEntry + 1, firstKeptEntryId)
         const text = client.formatMessagesToText(inputMessages)
         const prompt = buildCompactionPrompt(previousSummary, text)
         const { text: summary } = await client.sendPromptToLlm(prompt, {
-            maxOutputTokens: 2000,
+            maxOutputTokens: Math.floor(client.reserveTokens * 0.8),
             signal
         })
 
         const compactionMessage = buildCompactionMessage(summary)
         // 重新构建消息列表，保留系统消息、用户消息和压缩后的助手消息
-        const retainedMessages = invalidateAssistantUsage(AgentMessages.slice(cutPoint))
+        const retainedMessages = invalidateAssistantUsage(AgentMessages.slice(firstKeptEntryId))
         return [
             systemMessage,
             compactionMessage,
             ...retainedMessages
         ]
     }
-    if (res.cutType === 'assistant') {
-        const { mainCutPoint, viceCutPoint } = res
-        if (mainCutPoint < startIndex) {
-            // 如果切入点在保留区间内，则不进行压缩
-            return AgentMessages
-        }
+    if (res.type === 'assistant') {
+        const { firstKeptEntryId, turnStart } = res
         const systemMessage = AgentMessages[0]
-        const inputMessages = AgentMessages.slice(startIndex, mainCutPoint + 1)
-        const turnMessages = AgentMessages.slice(mainCutPoint + 1, viceCutPoint)
+        const inputMessages = AgentMessages.slice(lastKeptEntry + 1, turnStart)
+        const turnMessages = AgentMessages.slice(turnStart, firstKeptEntryId)
         const text = client.formatMessagesToText(inputMessages)
         const turnText = client.formatMessagesToText(turnMessages)
         const prompt = buildCompactionPrompt(previousSummary, text, turnText)
         const { text: summary } = await client.sendPromptToLlm(prompt, {
-            maxOutputTokens: 2000,
+            maxOutputTokens: Math.floor(client.reserveTokens * 0.8),
             signal
         })
 
         const compactionMessage = buildCompactionMessage(summary)
         // 重新构建消息列表，保留系统消息、用户消息和压缩后的助手消息
-        const retainedMessages = invalidateAssistantUsage(AgentMessages.slice(viceCutPoint))
+        const retainedMessages = invalidateAssistantUsage(AgentMessages.slice(firstKeptEntryId))
         return [
             systemMessage,
             compactionMessage,

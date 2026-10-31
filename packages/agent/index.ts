@@ -97,12 +97,12 @@ class VantaAgent {
 
   /** 每次请求模型前检查上下文，覆盖同一轮中的连续工具调用。 */
   private async compactContextIfNeeded(signal: AbortSignal) {
-    const { percent } = this.getContextUsage()
-    if (percent <= 70) return
+    const { tokens } = this.getContextUsage()
+    if (tokens < this.client.contextWindow - this.client.reserveTokens) return
 
     this.listeners.forEach(listener => listener.onToolStart({
       name: 'context_compaction',
-      displayName: 'Context exceeded 70%, compacting'
+      displayName: 'Compacting'
     }))
     this.messages = await compactionMessages(this.messages, this.client, signal)
   }

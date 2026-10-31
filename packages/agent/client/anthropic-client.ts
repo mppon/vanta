@@ -6,6 +6,7 @@ import {
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_MAX_OUTPUT_TOKENS,
   DEFAULT_REASONING_EFFORT,
+  DEFAULT_RESERVE_TOKENS,
   type ClientProfile,
   type MessageYieldBlocks,
   type ModelClient,
@@ -18,7 +19,9 @@ class AnthropicClient implements ModelClient {
   public readonly id: string
   public readonly model: string
   public readonly contextWindow: number
+  public readonly reserveTokens: number
   public readonly maxOutputTokens: number
+
   private currentReasoningEffort: ReasoningEffort
   private client: Anthropic;
 
@@ -31,6 +34,7 @@ class AnthropicClient implements ModelClient {
     this.model = profile.model
     this.contextWindow = profile.contextWindow ?? DEFAULT_CONTEXT_WINDOW
     this.maxOutputTokens = profile.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS
+    this.reserveTokens = profile.reserveTokens ?? DEFAULT_RESERVE_TOKENS
     /** 未配置思考级别时统一使用中等级别。 */
     this.currentReasoningEffort = profile.reasoningEffort ?? DEFAULT_REASONING_EFFORT
     this.client = new Anthropic({
