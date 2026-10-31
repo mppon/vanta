@@ -49,7 +49,7 @@ class VantaUI {
       this.commandRegistry.getAutocompleteCommands()
     )
     this.selectorHost = new SelectorHost(this.tui, this.editor)
-    this.footer = new Footer(agent)
+    this.footer = new Footer(agent, process.cwd(), () => this.tui.requestRender())
     const controls = new Container()
     controls.addChild(this.loaderContainer)
     controls.addChild(this.selectorHost)
@@ -75,6 +75,7 @@ class VantaUI {
     this.tui.addInputListener((data) => {
       if (!matchesBinding(data, 'vanta.app.quit')) return
       this.agent.abort();
+      this.footer.dispose();
       this.tui.stop();
       /** 退出后不再把按键交给编辑器，避免焦点组件再处理一次。 */
       return { consume: true }
