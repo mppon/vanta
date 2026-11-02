@@ -4,10 +4,12 @@ import { AssistantMessages, type AssistantContentType } from './assistantMessage
 import { createThinkingVisibility } from './thinkingVisibility'
 import { createToolVisibility } from './toolVisibility'
 import { ErrorBlock } from './errorBlock'
+import { NoticeBlock } from './noticeBlock'
 
 type MessagesType =
   | { role: 'user', content: string }
   | { role: 'error', content: string }
+  | { role: 'notice', content: string }
   | {
     role: 'assistant'
     content: string
@@ -70,6 +72,11 @@ class MessagesBoard extends Container {
       }
       case 'error': {
         this.addChild(new ErrorBlock(messages.content))
+        this.tui.requestRender()
+        break
+      }
+      case 'notice': {
+        this.addChild(new NoticeBlock(messages.content))
         this.tui.requestRender()
         break
       }

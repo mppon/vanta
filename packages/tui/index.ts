@@ -15,6 +15,7 @@ import chalk from "chalk";
 import { matchesBinding } from './keybindings'
 import { SlashCommandRegistry } from './commands'
 import { createEffortCommand } from './commands/effort'
+import { createCompactCommand } from './commands/compact'
 
 class VantaUI {
   private tui: TuiAltScreen
@@ -38,6 +39,15 @@ class VantaUI {
       createEffortCommand({
         agent,
         showSelector: create => this.selectorHost.show(create)
+      }),
+      createCompactCommand({
+        agent,
+        setBusy: busy => {
+          this.editor.setDisabled(busy)
+          if (busy) this.showLoader('Compacting...')
+          else this.hideLoader()
+        },
+        showStatus: content => this.msgboard.appendMessages({ role: 'notice', content })
       })
     ])
     this.editor = new EditorComponent(

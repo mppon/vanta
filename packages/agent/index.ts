@@ -107,6 +107,23 @@ class VantaAgent {
     this.messages = await compactionMessages(this.messages, this.client, signal)
   }
 
+  /** 手动压缩已完成的会话，沿用自动压缩的近期上下文保留策略。 */
+  public async compact(): Promise<boolean> {
+    this.state.start()
+    const controller = new AbortController()
+    this.controller = controller
+    try {
+      const compacted = await compactionMessages(this.messages, this.client, controller.signal)
+      if (controller.signal.aborted) return false
+      if (compacted === this.messages) return false
+      this.messages = compacted
+      return true
+    } finally {
+      this.controller = undefined
+      this.state.finish()
+    }
+  }
+
   /**仅允许在空闲时切换 client；旧上下文不可跨协议复用，因此只保留 system 消息。*/
   public switchClient(client: ModelClient) {
     if (this.state.isRunning) {

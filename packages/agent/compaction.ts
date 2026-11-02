@@ -174,6 +174,8 @@ export async function compactionMessages(AgentMessages: AgentMessage[], client: 
 
     if (res.type === 'user') {
         const { firstKeptEntryId } = res
+        /** 切点之前没有新消息时，避免重复摘要已有的 checkpoint。 */
+        if (firstKeptEntryId <= lastKeptEntry + 1) return AgentMessages
         const systemMessage = AgentMessages[0]
         const inputMessages = AgentMessages.slice(lastKeptEntry + 1, firstKeptEntryId)
         const text = client.formatMessagesToText(inputMessages)
