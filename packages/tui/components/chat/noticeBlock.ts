@@ -26,7 +26,7 @@ class NoticeBlock implements Component {
     return [blank, ...lines.map(line => {
       const content = truncateToWidth(`${chalk.cyan('│')}  ${line}`, Math.max(0, width))
       return content + ' '.repeat(Math.max(0, width - visibleWidth(content)))
-    })]
+    }), blank]
   }
 }
 
