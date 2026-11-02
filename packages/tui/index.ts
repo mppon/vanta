@@ -7,6 +7,7 @@ import {
   CancellableLoader
 } from "@earendil-works/pi-tui";
 import type { ToolCallEvent, ToolStartEvent, VantaAgent } from "../agent";
+import { createModelClient, type ClientProfile } from '../agent/client'
 import { MessagesBoard } from './components/chat/MessagesBoard'
 import { EditorComponent } from './components/chat/editorComponent'
 import { Footer } from './components/footer'
@@ -16,6 +17,7 @@ import { matchesBinding } from './keybindings'
 import { SlashCommandRegistry } from './commands'
 import { createEffortCommand } from './commands/effort'
 import { createCompactCommand } from './commands/compact'
+import { createModelCommand } from './commands/model'
 
 class VantaUI {
   private tui: TuiAltScreen
@@ -29,7 +31,7 @@ class VantaUI {
   private footer: Footer
   private commandRegistry: SlashCommandRegistry
 
-  constructor(agent: VantaAgent) {
+  constructor(agent: VantaAgent, models: readonly ClientProfile[], saveModelSelection: (id: string) => void) {
     this.agent = agent
     const terminal = new ProcessTerminal();
     this.tui = new TuiAltScreen(terminal);
@@ -48,6 +50,24 @@ class VantaUI {
           else this.hideLoader()
         },
         showStatus: content => this.msgboard.appendMessages({ role: 'notice', content })
+      }),
+      createModelCommand({
+        models,
+        currentId: () => agent.getModelSettings().id,
+        showSelector: create => this.selectorHost.show(create),
+        showStatus: content => this.msgboard.appendMessages({ role: 'notice', content }),
+        select: id => {
+          const profile = models.find(model => model.id === id)!
+          if (agent.isRunning) throw new Error('Cannot switch model while the agent is running.')
+          agent.switchClient(createModelClient({ ...profile, baseURL: profile.baseURL || undefined }))
+          try {
+            saveModelSelection(id)
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            throw new Error(`Model switched to ${id}, but failed to save selection: ${message}`)
+          }
+          this.tui.requestRender()
+        }
       })
     ])
     this.editor = new EditorComponent(

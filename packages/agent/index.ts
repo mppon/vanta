@@ -86,6 +86,7 @@ class VantaAgent {
 
   public getModelSettings() {
     return {
+      id: this.client.id,
       model: this.client.model,
       reasoningEffort: this.client.reasoningEffort
     }
