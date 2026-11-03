@@ -8,11 +8,13 @@ import {
   FindTool,
   GrepTool,
   LsTool,
+  LoadSkillTool,
   ToolManage,
   ReadFileTool,
   WriteFileTool
 } from '../packages/tool'
 import { VantaUI } from '../packages/tui'
+import { SkillRegistry } from '../packages/skill'
 import { ModelConfigStore } from './config/models'
 import { buildSystemPrompt } from './prompt'
 
@@ -24,6 +26,7 @@ function main() {
     return
   }
 
+  const skills = new SkillRegistry()
   const tool_manage = new ToolManage([
     new BashTool(),
     new ReadFileTool(),
@@ -31,9 +34,10 @@ function main() {
     new EditFileTool(),
     new GrepTool(),
     new FindTool(),
-    new LsTool()
+    new LsTool(),
+    new LoadSkillTool(skills)
   ])
-  const system_prompt = buildSystemPrompt({ tools: tool_manage.getAllToolsDefinition() })
+  const system_prompt = buildSystemPrompt({ tools: tool_manage.getAllToolsDefinition(), skills: skills.list() })
   const profile = models.find(model => model.id === selectedId)!
   const vanta = new VantaAgent({
     client: createModelClient({ ...profile, baseURL: profile.baseURL || undefined }),
