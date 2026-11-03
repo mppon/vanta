@@ -225,6 +225,9 @@ class VantaUI {
   public run() {
     this.tui.setFocus(this.editor);
     this.tui.start();
+    if (process.stdout.isTTY) {
+      process.stdout.write('\x1b]0;β\x07');
+    }
   }
 }
 
