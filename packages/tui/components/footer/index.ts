@@ -24,9 +24,9 @@ class Footer implements Component {
   render(width: number): string[] {
     const branch = this.branchWatcher.getBranch()
     const path = `${this.cwd}${branch ? `(${branch})` : ''}`
-    const model = this.agent.getModelSettings().model
-    /** 窄终端优先保留右侧模型，路径仅使用剩余空间。 */
-    const modelText = truncateToWidth(model, width)
+    const { model, reasoningEffort } = this.agent.getModelSettings()
+    /** 窄终端优先保留右侧模型及 effort，路径仅使用剩余空间。 */
+    const modelText = truncateToWidth(`${model} (${reasoningEffort})`, width)
     const pathWidth = Math.max(0, width - visibleWidth(modelText) - 1)
     const pathText = truncateToWidth(path, pathWidth)
     const gap = Math.max(0, width - visibleWidth(pathText) - visibleWidth(modelText))
