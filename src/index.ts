@@ -37,7 +37,11 @@ function main() {
     new LsTool(),
     new LoadSkillTool(skills)
   ])
-  const system_prompt = buildSystemPrompt({ tools: tool_manage.getAllToolsDefinition(), skills: skills.list() })
+  const system_prompt = buildSystemPrompt({
+    cwd: process.cwd(),
+    tools: tool_manage.getAllToolsDefinition(),
+    skills: skills.list()
+  })
   const profile = models.find(model => model.id === selectedId)!
   const vanta = new VantaAgent({
     client: createModelClient({ ...profile, baseURL: profile.baseURL || undefined }),
