@@ -37,7 +37,7 @@ function parseMetadata(source: string): Pick<SkillInfo, 'name' | 'description'> 
   }
   const name = fields.get('name')
   const description = fields.get('description')
-  if (!name || !SKILL_NAME.test(name) || !description || description.length > 500 || /[\r\n<>]/.test(description)) return undefined
+  if (!name || !SKILL_NAME.test(name) || !description || /[\r\n<>]/.test(description)) return undefined
   return { name, description }
 }
 
@@ -55,27 +55,45 @@ export class SkillRegistry {
 
   private scan(root: string): void {
     let rootReal: string
-    let items: Dirent[]
     try {
       rootReal = realpathSync(root)
-      items = readdirSync(rootReal, { withFileTypes: true })
     } catch {
       return
     }
-    for (const item of items.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (!item.isDirectory()) continue
-      const directory = join(rootReal, item.name)
-      const file = join(directory, 'SKILL.md')
+
+    // 不遍历符号链接目录，避免循环和扫描根目录之外的文件。
+    const pending = [rootReal]
+    while (pending.length > 0) {
+      const parent = pending.pop()!
+      let items: Dirent[]
       try {
-        const directoryReal = realpathSync(directory)
-        const fileReal = realpathSync(file)
-        if (!inside(directoryReal, rootReal) || !inside(fileReal, directoryReal)) continue
-        if (!statSync(fileReal).isFile() || statSync(fileReal).size > MAX_SKILL_BYTES) continue
-        const metadata = parseMetadata(readFileSync(fileReal, 'utf8'))
-        if (!metadata || metadata.name !== basename(directory)) continue
-        this.entries.set(metadata.name, { ...metadata, path: fileReal, file, directory: directoryReal })
+        items = readdirSync(parent, { withFileTypes: true })
       } catch {
-        // 单个 Skill 损坏时跳过，不影响其余 Skill。
+        continue
+      }
+      for (const item of items.sort((a, b) => b.name.localeCompare(a.name))) {
+        if (!item.isDirectory()) continue
+        const directory = join(parent, item.name)
+        let directoryReal: string
+        try {
+          directoryReal = realpathSync(directory)
+          if (!inside(directoryReal, rootReal)) continue
+        } catch {
+          continue
+        }
+        pending.push(directoryReal)
+        const file = join(directory, 'SKILL.md')
+        try {
+          const fileReal = realpathSync(file)
+          if (!inside(fileReal, directoryReal)) continue
+          const info = statSync(fileReal)
+          if (!info.isFile() || info.size > MAX_SKILL_BYTES) continue
+          const metadata = parseMetadata(readFileSync(fileReal, 'utf8'))
+          if (!metadata || metadata.name !== basename(directory)) continue
+          this.entries.set(metadata.name, { ...metadata, path: fileReal, file, directory: directoryReal })
+        } catch {
+          // 单个 Skill 损坏时跳过，仍继续扫描它的子目录。
+        }
       }
     }
   }
