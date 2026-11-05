@@ -18,6 +18,9 @@ import { SlashCommandRegistry } from './commands'
 import { createEffortCommand } from './commands/effort'
 import { createCompactCommand } from './commands/compact'
 import { createModelCommand } from './commands/model'
+import { createSkillCommands } from './commands/skill'
+import type { SkillRegistry } from '../skill'
+import { expandSkillInvocation } from '../skill/invocation'
 
 class VantaUI {
   private tui: TuiAltScreen
@@ -30,9 +33,13 @@ class VantaUI {
   private isNewMessage: boolean
   private footer: Footer
   private commandRegistry: SlashCommandRegistry
+  private readonly skills: SkillRegistry
+  private pendingSkillLoad?: AbortController
+  private submitting = false
 
-  constructor(agent: VantaAgent, models: readonly ClientProfile[], saveModelSelection: (id: string) => void) {
+  constructor(agent: VantaAgent, models: readonly ClientProfile[], saveModelSelection: (id: string) => void, skills: SkillRegistry) {
     this.agent = agent
+    this.skills = skills
     const terminal = new ProcessTerminal();
     this.tui = new TuiAltScreen(terminal);
     this.loaderContainer = new Container();
@@ -59,7 +66,7 @@ class VantaUI {
         select: id => {
           const profile = models.find(model => model.id === id)!
           if (agent.isRunning) throw new Error('Cannot switch model while the agent is running.')
-          agent.switchClient(createModelClient({ ...profile, baseURL: profile.baseURL || undefined }))
+          agent.switchClient(createModelClient(profile))
           try {
             saveModelSelection(id)
           } catch (error) {
@@ -68,12 +75,13 @@ class VantaUI {
           }
           this.tui.requestRender()
         }
-      })
+      }),
+      ...createSkillCommands(skills.list(), (name, task) => this.submitTask(task, name))
     ])
     this.editor = new EditorComponent(
       this.tui,
       (text) => this.onSubmit(text),
-      () => this.agent.abort(),
+      () => this.abort(),
       () => this.msgboard.toggleThinking(),
       () => this.msgboard.toggleTools(),
       this.commandRegistry.getAutocompleteCommands()
@@ -104,7 +112,7 @@ class VantaUI {
     ]))
     this.tui.addInputListener((data) => {
       if (!matchesBinding(data, 'vanta.app.quit')) return
-      this.agent.abort();
+      this.abort();
       this.footer.dispose();
       this.tui.stop();
       /** 退出后不再把按键交给编辑器，避免焦点组件再处理一次。 */
@@ -171,26 +179,47 @@ class VantaUI {
 
       const commandHandled = await this.commandRegistry.execute(normalizedText)
       if (commandHandled) return
-      this.editor.setDisabled(true)
-      const user_msg = this.agent.createUserMessages(normalizedText)
-      this.msgboard.appendMessages(user_msg)
-
-      try {
-        this.showLoader('Connecting...')
-        await this.agent.run(user_msg)
-      } catch (error) {
-        /** SDK 请求抛出的错误直接显示在对话中。 */
-        const content = error instanceof Error ? error.message : String(error)
-        this.msgboard.appendMessages({ role: 'error', content })
-      } finally {
-        this.hideLoader()
-        this.editor.setDisabled(false)
-      }
+      await this.submitTask(normalizedText)
     } catch (error) {
       /** 命令或提交失败时在对话中保留错误，避免异常被静默丢弃。 */
       const content = error instanceof Error ? error.message : String(error)
       this.msgboard.appendMessages({ role: 'error', content })
     }
+  }
+
+  /** 命令与普通消息共用提交入口；仅展示原始命令，模型接收展开后的 Skill。 */
+  private async submitTask(task: string, skillName?: string) {
+    if (this.submitting || this.agent.isRunning) throw new Error('Agent is already running.')
+    this.submitting = true
+    this.editor.setDisabled(true)
+    try {
+      this.showLoader(skillName ? 'Loading skill...' : 'Connecting...')
+      let content = task
+      if (skillName) {
+        const controller = new AbortController()
+        this.pendingSkillLoad = controller
+        content = await expandSkillInvocation(this.skills, skillName, task, controller.signal)
+        if (controller.signal.aborted) throw new Error('Operation aborted')
+        this.pendingSkillLoad = undefined
+      }
+      const userMessage = this.agent.createUserMessages(content)
+      this.msgboard.appendMessages(userMessage)
+      this.showLoader('Connecting...')
+      await this.agent.run(userMessage)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.msgboard.appendMessages({ role: 'error', content: message })
+    } finally {
+      this.pendingSkillLoad = undefined
+      this.hideLoader()
+      this.editor.setDisabled(false)
+      this.submitting = false
+    }
+  }
+
+  private abort() {
+    this.pendingSkillLoad?.abort()
+    this.agent.abort()
   }
 
   // 仅在模型消息开始后创建并挂载 Loader，避免空闲时占用界面布局。
@@ -203,7 +232,7 @@ class VantaUI {
         message
       )
       this.loader.onAbort = () => {
-        this.agent.abort()
+        this.abort()
       }
       this.loaderContainer.addChild(this.loader)
     } else {

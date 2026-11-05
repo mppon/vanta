@@ -1,0 +1,20 @@
+import type { SkillRegistry } from './index'
+
+/** 手动调用时将 Skill 与任务展开为同一条用户消息。 */
+export async function expandSkillInvocation(
+  registry: Pick<SkillRegistry, 'load'>,
+  name: string,
+  task: string,
+  signal?: AbortSignal
+): Promise<string> {
+  const source = await registry.load(name, signal)
+  const body = source.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '').trim()
+  return `<skill name="${name}">\n${body}\n</skill>${task ? `\n\n${task}` : ''}`
+}
+
+/** 从用户消息内容解析手动调用，供会话展示使用。 */
+export function parseSkillInvocation(content: string): { name: string, task: string } | undefined {
+  const match = /^<skill name="([a-z0-9]+(?:-[a-z0-9]+)*)">\n[\s\S]*?\n<\/skill>(?:\n\n([\s\S]+))?$/.exec(content)
+  if (!match) return undefined
+  return { name: match[1], task: match[2] ?? '' }
+}

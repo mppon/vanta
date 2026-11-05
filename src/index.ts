@@ -44,12 +44,12 @@ function main() {
   })
   const profile = models.find(model => model.id === selectedId)!
   const vanta = new VantaAgent({
-    client: createModelClient({ ...profile, baseURL: profile.baseURL || undefined }),
+    client: createModelClient(profile),
     toolManage: tool_manage,
     systemPrompt: system_prompt
   })
 
-  new VantaUI(vanta, models, id => modelConfig.select(id)).run()
+  new VantaUI(vanta, models, id => modelConfig.select(id), skills).run()
 }
 
 try {
