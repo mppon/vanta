@@ -9,6 +9,7 @@ const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 export interface SkillInfo {
   name: string
   description: string
+  path: string
 }
 
 interface SkillEntry extends SkillInfo {
@@ -21,7 +22,7 @@ function inside(path: string, root: string): boolean {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
 }
 
-function parseMetadata(source: string): SkillInfo | undefined {
+function parseMetadata(source: string): Pick<SkillInfo, 'name' | 'description'> | undefined {
   const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
   if (!match) return undefined
   const fields = new Map<string, string>()
@@ -72,7 +73,7 @@ export class SkillRegistry {
         if (!statSync(fileReal).isFile() || statSync(fileReal).size > MAX_SKILL_BYTES) continue
         const metadata = parseMetadata(readFileSync(fileReal, 'utf8'))
         if (!metadata || metadata.name !== basename(directory)) continue
-        this.entries.set(metadata.name, { ...metadata, file, directory: directoryReal })
+        this.entries.set(metadata.name, { ...metadata, path: fileReal, file, directory: directoryReal })
       } catch {
         // 单个 Skill 损坏时跳过，不影响其余 Skill。
       }
@@ -81,11 +82,16 @@ export class SkillRegistry {
 
   list(): SkillInfo[] {
     return [...this.entries.values()]
-      .map(({ name, description }) => ({ name, description }))
+      .map(({ name, description, path }) => ({ name, description, path }))
       .sort((a, b) => a.name.localeCompare(b.name))
   }
 
   async load(name: string, signal?: AbortSignal): Promise<string> {
+    return (await this.loadWithPath(name, signal)).content
+  }
+
+  /** 加载并返回实际读取文件的路径，避免符号链接变化后引用过期路径。 */
+  async loadWithPath(name: string, signal?: AbortSignal): Promise<{ content: string, path: string }> {
     const entry = this.entries.get(name)
     if (!entry) throw new Error(`Skill not found: ${name}`)
     if (signal?.aborted) throw new Error('Operation aborted')
@@ -97,6 +103,6 @@ export class SkillRegistry {
     if (Buffer.byteLength(content, 'utf8') > MAX_SKILL_BYTES || parseMetadata(content)?.name !== name) {
       throw new Error('Skill file changed or is invalid')
     }
-    return content
+    return { content, path: fileReal }
   }
 }
