@@ -32,17 +32,20 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
 
   readonly definition = {
     name: 'write',
-    description: '将内容写入文件。文件不存在时创建，存在时覆盖，并自动创建父目录。',
+    // 将内容写入文件。文件不存在时创建，存在时覆盖，并自动创建父目录。
+    description: 'Write content to a file, creating it if needed or overwriting it if it exists; parent directories are created automatically.',
     input_schema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          description: '要写入的文件路径（相对路径或绝对路径）'
+          // 要写入的文件路径（相对路径或绝对路径）
+          description: 'Path to the file to write (relative or absolute)'
         },
         content: {
           type: 'string',
-          description: '要写入文件的内容'
+          // 要写入文件的内容
+          description: 'Content to write to the file'
         }
       },
       required: ['path', 'content']

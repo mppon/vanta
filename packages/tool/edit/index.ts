@@ -95,29 +95,34 @@ export class EditFileTool extends BaseTool<EditFileInput> {
 
   readonly definition = {
     name: 'edit',
+    // 通过精确文本替换编辑单个文件。每个 edits[].oldText 必须在原文件中唯一且彼此不重叠；影响相同代码块或相邻行的修改应合并为一个 edit。
     description:
-      '通过精确文本替换编辑单个文件。每个 edits[].oldText 必须在原文件中唯一且彼此不重叠；影响相同代码块或相邻行的修改应合并为一个 edit。',
+      'Edit a single file using exact text replacements. Each edits[].oldText must be unique in the original file, and edits must not overlap; combine changes to the same code block or adjacent lines into one edit.',
     input_schema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          description: '要编辑的文件路径（相对路径或绝对路径）'
+          // 要编辑的文件路径（相对路径或绝对路径）
+          description: 'Path to the file to edit (relative or absolute)'
         },
         edits: {
           type: 'array',
+          // 一个或多个针对原文件匹配的替换项；不要包含重叠或嵌套的 oldText
           description:
-            '一个或多个针对原文件匹配的替换项；不要包含重叠或嵌套的 oldText',
+            'One or more replacements matching the original file; do not use overlapping or nested oldText values',
           items: {
             type: 'object',
             properties: {
               oldText: {
                 type: 'string',
-                description: '需要唯一匹配的原文本'
+                // 需要唯一匹配的原文本
+                description: 'Original text that must match uniquely'
               },
               newText: {
                 type: 'string',
-                description: '替换后的文本'
+                // 替换后的文本
+                description: 'Replacement text'
               }
             },
             required: ['oldText', 'newText']

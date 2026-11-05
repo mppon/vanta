@@ -56,42 +56,50 @@ export class GrepTool extends BaseTool<GrepInput> {
 
   readonly definition = {
     name: 'grep',
+    // 搜索文件内容并返回匹配路径和行号，遵循 .gitignore。输出最多 ${DEFAULT_LIMIT} 个匹配或 ${DEFAULT_MAX_BYTES / 1024}KB；超过 ${GREP_MAX_LINE_LENGTH} 字符的单行会被截断。
     description:
-      `搜索文件内容并返回匹配路径和行号，遵循 .gitignore。输出最多 ${DEFAULT_LIMIT} 个匹配或 ${DEFAULT_MAX_BYTES / 1024}KB；超过 ${GREP_MAX_LINE_LENGTH} 字符的单行会被截断。`,
+      `Search file contents and return matching paths and line numbers, respecting .gitignore. Output is limited to ${DEFAULT_LIMIT} matches or ${DEFAULT_MAX_BYTES / 1024}KB; lines longer than ${GREP_MAX_LINE_LENGTH} characters are truncated.`,
     input_schema: {
       type: 'object',
       properties: {
         pattern: {
           type: 'string',
-          description: '搜索表达式，可以是正则表达式或普通文本'
+          // 搜索表达式，可以是正则表达式或普通文本
+          description: 'Search pattern, either a regular expression or plain text'
         },
         path: {
           type: 'string',
-          description: '搜索目录或文件，默认为当前目录'
+          // 搜索目录或文件，默认为当前目录
+          description: 'File or directory to search; defaults to the current directory'
         },
         glob: {
           type: 'string',
-          description: "文件 glob 过滤条件，例如 '*.ts' 或 '**/*.spec.ts'"
+          // 文件 glob 过滤条件，例如 '*.ts' 或 '**/*.spec.ts'
+          description: "File glob filter, e.g. '*.ts' or '**/*.spec.ts'"
         },
         ignoreCase: {
           type: 'boolean',
-          description: '是否忽略大小写，默认 false'
+          // 是否忽略大小写，默认 false
+          description: 'Whether to ignore case; defaults to false'
         },
         literal: {
           type: 'boolean',
-          description: '是否将 pattern 作为普通字符串而不是正则表达式，默认 false'
+          // 是否将 pattern 作为普通字符串而不是正则表达式，默认 false
+          description: 'Treat pattern as a literal string instead of a regular expression; defaults to false'
         },
         context: {
           type: 'integer',
           minimum: 0,
           maximum: Number.MAX_SAFE_INTEGER,
-          description: '每个匹配前后展示的上下文行数（非负整数），默认 0'
+          // 每个匹配前后展示的上下文行数（非负整数），默认 0
+          description: 'Number of context lines before and after each match (non-negative integer); defaults to 0'
         },
         limit: {
           type: 'integer',
           minimum: 1,
           maximum: Number.MAX_SAFE_INTEGER,
-          description: `最多返回的匹配数（正整数），默认 ${DEFAULT_LIMIT}`
+          // 最多返回的匹配数（正整数），默认 ${DEFAULT_LIMIT}
+          description: `Maximum number of matches (positive integer); defaults to ${DEFAULT_LIMIT}`
         }
       },
       required: ['pattern']

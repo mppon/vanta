@@ -43,20 +43,23 @@ export class LsTool extends BaseTool<LsInput> {
 
   readonly definition = {
     name: 'ls',
+    // 列出目录内容。结果按字母排序，目录以 / 结尾，并包含隐藏文件。输出最多 ${DEFAULT_LIMIT} 项或 ${DEFAULT_MAX_BYTES / 1024}KB，以先达到的限制为准。
     description:
-      `列出目录内容。结果按字母排序，目录以 / 结尾，并包含隐藏文件。输出最多 ${DEFAULT_LIMIT} 项或 ${DEFAULT_MAX_BYTES / 1024}KB，以先达到的限制为准。`,
+      `List directory contents in alphabetical order, including hidden files; directories end with /. Output is limited to ${DEFAULT_LIMIT} entries or ${DEFAULT_MAX_BYTES / 1024}KB, whichever comes first.`,
     input_schema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          description: '要列出的目录，默认为当前目录'
+          // 要列出的目录，默认为当前目录
+          description: 'Directory to list; defaults to the current directory'
         },
         limit: {
           type: 'integer',
           minimum: 1,
           maximum: Number.MAX_SAFE_INTEGER,
-          description: `最多返回的条目数（正整数），默认 ${DEFAULT_LIMIT}`
+          // 最多返回的条目数（正整数），默认 ${DEFAULT_LIMIT}
+          description: `Maximum number of entries (positive integer); defaults to ${DEFAULT_LIMIT}`
         }
       }
     }

@@ -40,26 +40,30 @@ export class ReadFileTool extends BaseTool<ReadFileInput> {
 
   readonly definition = {
     name: 'read',
+    // 读取文本文件内容。输出最多 ${DEFAULT_MAX_LINES} 行或 ${DEFAULT_MAX_BYTES / 1024}KB，以先达到的限制为准；大文件使用 offset/limit 继续读取。需要完整文件时，请持续增加 offset，直到读取完成。
     description:
-      `读取文本文件内容。输出最多 ${DEFAULT_MAX_LINES} 行或 ${DEFAULT_MAX_BYTES / 1024}KB，以先达到的限制为准；大文件使用 offset/limit 继续读取。需要完整文件时，请持续增加 offset，直到读取完成。`,
+      `Read a text file. Output is limited to ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB, whichever comes first; use offset/limit to continue reading large files. To read the entire file, keep increasing offset until complete.`,
     input_schema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          description: '要读取的文件路径（相对路径或绝对路径）'
+          // 要读取的文件路径（相对路径或绝对路径）
+          description: 'Path to the file to read (relative or absolute)'
         },
         offset: {
           type: 'integer',
           minimum: 1,
           maximum: Number.MAX_SAFE_INTEGER,
-          description: '开始读取的行号，从 1 开始（正整数）'
+          // 开始读取的行号，从 1 开始（正整数）
+          description: 'Starting line number, beginning at 1 (positive integer)'
         },
         limit: {
           type: 'integer',
           minimum: 1,
           maximum: Number.MAX_SAFE_INTEGER,
-          description: '最多读取的行数（正整数）'
+          // 最多读取的行数（正整数）
+          description: 'Maximum number of lines to read (positive integer)'
         }
       },
       required: ['path']

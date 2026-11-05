@@ -61,24 +61,28 @@ export class FindTool extends BaseTool<FindInput> {
 
   readonly definition = {
     name: 'find',
+    // 通过 glob 模式查找文件，返回相对搜索目录的匹配路径并遵循 .gitignore。输出最多 ${DEFAULT_LIMIT} 项或 ${DEFAULT_MAX_BYTES / 1024}KB，以先达到的限制为准。
     description:
-      `通过 glob 模式查找文件，返回相对搜索目录的匹配路径并遵循 .gitignore。输出最多 ${DEFAULT_LIMIT} 项或 ${DEFAULT_MAX_BYTES / 1024}KB，以先达到的限制为准。`,
+      `Find files by glob pattern, returning paths relative to the search directory while respecting .gitignore. Output is limited to ${DEFAULT_LIMIT} entries or ${DEFAULT_MAX_BYTES / 1024}KB, whichever comes first.`,
     input_schema: {
       type: 'object',
       properties: {
         pattern: {
           type: 'string',
-          description: "文件 glob 模式，例如 '*.ts'、'**/*.json' 或 'src/**/*.spec.ts'"
+          // 文件 glob 模式，例如 '*.ts'、'**/*.json' 或 'src/**/*.spec.ts'
+          description: "File glob pattern, e.g. '*.ts', '**/*.json', or 'src/**/*.spec.ts'"
         },
         path: {
           type: 'string',
-          description: '搜索目录，默认为当前目录'
+          // 搜索目录，默认为当前目录
+          description: 'Directory to search; defaults to the current directory'
         },
         limit: {
           type: 'integer',
           minimum: 1,
           maximum: Number.MAX_SAFE_INTEGER,
-          description: `最多返回的结果数（正整数），默认 ${DEFAULT_LIMIT}`
+          // 最多返回的结果数（正整数），默认 ${DEFAULT_LIMIT}
+          description: `Maximum number of results (positive integer); defaults to ${DEFAULT_LIMIT}`
         }
       },
       required: ['pattern']

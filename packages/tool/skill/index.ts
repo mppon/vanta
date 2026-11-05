@@ -5,11 +5,13 @@ export class LoadSkillTool extends BaseTool<{ name: string }> {
   readonly displayName = 'Load skill'
   readonly definition = {
     name: 'load_skill',
-    description: '按名称加载已发现的 Skill 完整说明。仅在任务与 Skill 描述匹配时使用。',
+    // 按名称加载已发现的 Skill 完整说明。仅在任务与 Skill 描述匹配时使用。
+    description: 'Load the full instructions for a discovered skill by name. Use only when the task matches the skill description.',
     input_schema: {
       type: 'object',
       properties: {
-        name: { type: 'string', description: 'Skill 名称（来自 available_skills）' }
+        // Skill 名称（来自 available_skills）
+        name: { type: 'string', description: 'Skill name (from available_skills)' }
       },
       required: ['name']
     }
