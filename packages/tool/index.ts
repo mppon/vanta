@@ -5,6 +5,7 @@ import { FindTool } from './find'
 import { GrepTool } from './grep'
 import { LsTool } from './ls'
 import { LoadSkillTool } from './skill'
+import { McpTool } from './mcp'
 import { ReadFileTool } from './read'
 import { WriteFileTool } from './write'
 import Schema, { type Validator } from 'typebox/schema'
@@ -220,6 +221,7 @@ export {
   GrepTool,
   LsTool,
   LoadSkillTool,
+  McpTool,
   ToolManage,
   ReadFileTool,
   WriteFileTool

@@ -18,6 +18,8 @@ import { SlashCommandRegistry } from './commands'
 import { createEffortCommand } from './commands/effort'
 import { createCompactCommand } from './commands/compact'
 import { createModelCommand } from './commands/model'
+import { createMcpCommands } from './commands/mcp'
+import type { McpManager } from '../mcp'
 import { createSkillCommands } from './commands/skill'
 import type { SkillRegistry } from '../skill'
 import { expandSkillInvocation } from '../skill/invocation'
@@ -37,7 +39,7 @@ class VantaUI {
   private pendingSkillLoad?: AbortController
   private submitting = false
 
-  constructor(agent: VantaAgent, models: readonly ClientProfile[], saveModelSelection: (id: string) => void, skills: SkillRegistry) {
+  constructor(agent: VantaAgent, models: readonly ClientProfile[], saveModelSelection: (id: string) => void, skills: SkillRegistry, mcp: McpManager, onQuit?: () => void) {
     this.agent = agent
     this.skills = skills
     const terminal = new ProcessTerminal();
@@ -76,7 +78,11 @@ class VantaUI {
           this.tui.requestRender()
         }
       }),
-      ...createSkillCommands(skills.list(), (name, task) => this.submitTask(task, name))
+      ...createSkillCommands(skills.list(), (name, task) => this.submitTask(task, name)),
+      ...createMcpCommands({
+        manager: mcp,
+        showStatus: content => this.msgboard.appendMessages({ role: 'notice', content })
+      })
     ])
     this.editor = new EditorComponent(
       this.tui,
@@ -115,6 +121,7 @@ class VantaUI {
       this.abort();
       this.footer.dispose();
       this.tui.stop();
+      onQuit?.();
       /** 退出后不再把按键交给编辑器，避免焦点组件再处理一次。 */
       return { consume: true }
     });

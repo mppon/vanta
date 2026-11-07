@@ -23,11 +23,8 @@ class SlashCommandRegistry {
     const commandName = commandMatch?.[1] ?? ''
     const argumentText = commandMatch?.[2] ?? ''
     const command = this.commands.find(item => item.name === commandName)
-    if (!command) {
-      // 未发现的 Skill 命令作为普通消息提交，不阻止后续输入处理。
-      if (commandName.startsWith('skill:')) return false
-      return true
-    }
+    // 未注册的斜杠命令按普通消息提交，避免用户输入被静默丢弃。
+    if (!command) return false
 
     await command.execute(argumentText)
     return true
