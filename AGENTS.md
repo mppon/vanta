@@ -1,37 +1,210 @@
-# Vanta Project Development Guide
+# Vanta 项目开发规范
 
-## Overview
+## 项目概览
 
-Vanta is a TypeScript/Node.js coding agent with a terminal UI. The CLI assembles a model client, an agent, and seven local tools. It supports the OpenAI Responses API and Anthropic Messages API; provider configuration comes from environment variables.
+Vanta 是一个 TypeScript/Node.js coding agent，包含模型协议适配、工具执行、Skill、MCP、会话持久化和终端 UI。
 
-## Repository Map
+当前运行链路如下：
 
-- `src/index.ts`: CLI entry point; loads `.env`, selects the provider, registers tools, builds the system prompt, and starts the TUI.
-- `src/prompt/system-prompt.ts`: base prompt, enabled-tool descriptions, and project instructions. At startup it loads nonempty `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, and `CLAUDE.MD` from the **current working directory** in that order; it does not recursively search subdirectories.
-- `packages/agent/index.ts`: conversation loop, streamed model events, tool-call execution, cancellation, and context management. `client/` contains the model-client interface and the OpenAI/Anthropic adapters; `context-budget.ts` and `compaction.ts` handle token budgets and conversation summaries.
-- `packages/tool/base.ts` and `packages/tool/index.ts`: tool contracts, registration, argument parsing/schema validation, execution, and tool results. `bash/`, `read/`, `write/`, `edit/`, `grep/`, `find/`, and `ls/` implement the built-in tools; `utils/` holds shared helpers.
-- `packages/tui/index.ts`: terminal UI and agent event handling. `components/` contains chat/editor/footer widgets, `commands/` contains slash commands (currently `/effort`), and `keybindings.ts` defines custom shortcuts.
-- `tests/`: intended location for `*.test.ts` tests; currently contains no test files.
-- `dist/`: generated build output. `package.json`, `tsconfig.json`, `tsdown.config.ts`, and `pnpm-workspace.yaml` define scripts, type checking, building, and the workspace.
+```text
+src/index.ts
+  -> ApplicationRuntime
+      -> ModelConfigStore
+      -> SkillRegistry
+      -> McpManager
+      -> SessionManager
+      -> SessionController
+      -> VantaAgent
+      -> VantaUI
+```
 
-## Running and Configuration
+Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类型。OpenAI Responses API 与 Anthropic Messages API 的原始结构只允许出现在各自的客户端适配器中。
 
-- Use a Node.js version compatible with `^20.19.0 || >=22.12.0` and install dependencies with `pnpm install`.
-- Set `VANTA_PROVIDER` to `openai` or `anthropic` (defaults to OpenAI for any other value). Configure the selected provider with `OPENAI_API_KEY`, `OPENAI_MODEL`, and optionally `OPENAI_BASE_URL`, or the corresponding `ANTHROPIC_*` variables. See `.env.examle` (the filename is spelled this way in the repository). Do not commit `.env` or credentials.
-- `pnpm start` runs the CLI from source with `tsx`; `pnpm run build` builds the executable into `dist/`. Run the CLI from the project directory when you want this `AGENTS.md` included in its prompt.
+## 目录职责
 
-## Development Guidelines
+### `src/index.ts`
 
-- Use TypeScript and preserve the existing module boundaries and local code style. Write code comments in Chinese.
-- Keep provider-specific API details in `packages/agent/client/`; use the shared `ModelClient` interface for agent behavior. When adding a tool, define it with the existing `BaseTool` contract and JSON input schema, export/register it through `packages/tool/index.ts` and `src/index.ts`, and let the prompt derive its description from registered tool definitions.
-- Keep user-facing TUI behavior in `packages/tui/`; route model output and tool activity through agent events rather than calling the UI from the agent.
-- Do not edit `dist/` or `node_modules/` directly. Do not modify `README.md` unless the user explicitly requests it.
-- After code changes, run checks appropriate to the scope:
+- 只负责创建 `ApplicationRuntime`、调用 `start()` 和处理顶层异常。
+- 不在这里注册工具、创建 Agent、读取 session 或实现 TUI 行为。
+
+### `src/application-runtime.ts`
+
+- 负责组装应用依赖和管理应用生命周期。
+- 创建模型客户端、工具管理器、Skill、MCP、SessionManager、SessionController、Agent 和 TUI。
+- 启动时创建一个新的 session，不自动加载最近的 session。
+- 负责关闭 Agent 请求和 MCP 连接。
+- 不实现 session 的创建、恢复、fork 细节。具体操作交给 `SessionController`。
+- 不实现 Provider 协议转换、工具执行逻辑或 TUI 组件行为。
+
+### `src/config/models.ts`
+
+- 负责读取和保存 `~/.vanta/agent/models.json`。
+- 负责模型配置校验、选中模型维护和原子写入。
+- 不创建模型客户端，不发起网络请求，不处理 TUI 选择器。
+
+### `src/prompt/`
+
+- 负责构建 System Prompt、工具说明、Skill 说明和项目指令。
+- 项目指令只从当前工作目录读取，不递归搜索子目录。
+- Prompt 构建不应创建工具、访问 Provider 或修改 Agent 状态。
+
+### `packages/agent/protocol/`
+
+- 定义 Agent 内部使用的统一结构，包括：
+  - `ConversationMessage`
+  - `ContentBlock`
+  - `ToolCall` 和 `ToolResult`
+  - `ModelEvent`
+  - `Usage`
+  - `StopReason`
+  - `AgentError`、`ModelError`、`ProtocolError` 和 `CancellationError`
+- Provider 原始消息可以通过 `providerData` 保留，用于同一 Provider 的连续请求。
+- 不在协议层导入 OpenAI 或 Anthropic SDK 类型。
+- 不在协议层实现 UI、工具执行或 session 文件读写。
+
+### `packages/agent/client/`
+
+- 每个客户端只负责一个 Provider 的 API 调用和协议转换。
+- OpenAI Responses 的原始结构只放在 `openai-responses-client.ts`。
+- Anthropic Messages 的原始结构只放在 `anthropic-client.ts`。
+- 客户端负责：
+  - 统一消息转换为 Provider 请求
+  - Provider 响应转换为 `ModelEvent` 和统一消息
+  - Provider usage、stop reason 和错误转换
+  - 流式响应、取消和 `sendPromptToLlm`
+- 客户端不操作 TUI，不执行本地工具，不读写 session 文件。
+
+### `packages/agent/index.ts`
+
+- `VantaAgent` 负责 Agent 回合编排：模型请求、工具调用循环、上下文压缩、取消、模型切换和 session 持久化回调。
+- Agent 保存统一的 `ConversationMessage[]`。
+- Agent 通过 `AgentSessionPersistence` 写入 session，不直接访问文件系统。
+- Agent 可以切换模型和 session，但只能在空闲状态切换。
+- Agent 不导入 Provider SDK，不直接调用 TUI，不负责 session 列表 UI。
+
+### `packages/agent/compaction.ts` 和 `context-budget.ts`
+
+- `context-budget.ts` 负责 token 估算、缓存命中率和输出 token 预算。
+- `compaction.ts` 负责根据统一消息生成压缩摘要和新的上下文消息。
+- 压缩完成后，Agent 通过 `SessionManager.replaceMessages()` 更新 transcript 快照。
+- 压缩模块不直接写文件，不操作 TUI。
+
+### `packages/agent/session/`
+
+- `SessionCatalog` 负责 session 元数据，包括标题、预览、状态、模型、工作目录和更新时间。
+- `SessionStore` 负责 JSONL transcript 的读写、追加、替换和串行化。
+- `SessionManager` 协调 Catalog 和 Store，提供新建、列出、显式恢复、追加消息、压缩快照、fork 和删除。
+- `SessionController` 负责当前 session 的激活，并把 session 持久化能力绑定到 Agent。
+- session 默认按工作目录隔离存储在 `~/.vanta/agent/sessions/` 下。
+- 启动时创建新 session，不自动恢复最近 session。
+- session 恢复必须通过显式操作，例如 `/resume`。
+- system prompt 不写入 transcript。恢复时使用当前运行环境重新生成 system prompt，再加载历史消息。
+- UI 不应直接访问 JSONL 文件，必须通过 `SessionController` 或 `SessionManager`。
+
+### `packages/tool/`
+
+- 每个工具继承 `BaseTool`，定义 `displayName`、工具名称、描述、JSON Schema 和执行逻辑。
+- `ToolManage` 负责工具注册、参数解析、Schema 校验、取消和执行结果整理。
+- 工具不应依赖 OpenAI、Anthropic、TUI 或 SessionManager。
+- 工具错误通过 `ToolResult` 返回，工具执行上下文通过 `ToolExecutionContext` 传递。
+- 新增工具时需要：
+  1. 在 `packages/tool/<tool-name>/` 定义工具。
+  2. 在 `packages/tool/index.ts` 导出工具。
+  3. 在 `src/application-runtime.ts` 注册工具。
+  4. 让 Prompt 从已注册工具定义自动生成工具说明。
+
+### `packages/mcp/` 和 `packages/tool/mcp/`
+
+- `packages/mcp/` 负责 MCP 配置、连接、工具发现、状态和关闭。
+- `packages/tool/mcp/` 负责把 MCP 工具转换为 Vanta `BaseTool`。
+- MCP 配置文件为 `~/.vanta/agent/mcp.json`。
+- MCP 连接生命周期不应写入 TUI 组件。TUI 通过 `McpManager` 的状态接口显示信息。
+- 运行期间的 MCP 热重载、断线重连、非文本内容和权限控制仍属于后续扩展范围。
+
+### `packages/skill/`
+
+- `SkillRegistry` 负责扫描和读取 Skill 元数据及 `SKILL.md`。
+- Skill 正文按需加载，不应直接写入启动时的 System Prompt。
+- `LoadSkillTool` 负责向 Agent 暴露 Skill 加载能力。
+- Skill 不应修改 Agent、Provider 或 Session 状态。
+
+### `packages/tui/`
+
+- TUI 负责消息展示、输入编辑器、Loader、Footer、选择器和 slash command。
+- TUI 通过 Agent 事件展示模型输出和工具调用，不直接调用 Provider SDK。
+- session 相关命令通过 `SessionController` 操作，不直接读取 session 文件。
+- 当前 session 命令包括：
+  - `/new`
+  - `/resume`
+  - `/fork`
+  - `/compact`
+  - `/model`
+  - `/effort`
+  - `/mcp`
+  - `/skill:<name>`
+- 新增 slash command 时，在 `packages/tui/commands/` 创建命令，并在 `packages/tui/index.ts` 注册。
+- 需要交互选择时，复用 `SelectorHost` 和对应的选择器组件。
+
+## Session 和上下文规则
+
+- 持久化消息使用统一的 `ConversationMessage`。
+- 完整用户消息、助手消息和工具结果会写入 JSONL transcript。
+- 上下文压缩会替换当前 session 的消息快照，旧的压缩前历史不会通过当前快照恢复。
+- Provider 专属的 reasoning 数据可以保存在 `providerData`，同一 Provider 恢复时原样使用，跨 Provider 时由适配器决定是否忽略。
+- Session fork 会复制当前历史并生成新的 session id，原 session 保持不变。
+- Session 列表使用元数据文件，不应为展示列表读取所有完整 transcript。
+
+## 修改边界
+
+- 新增 Provider 时，只修改 `packages/agent/client/`、Provider 配置类型和客户端工厂。Agent 只依赖统一协议。
+- 修改统一消息结构时，先修改 `packages/agent/protocol/`，再同步 Agent、客户端、压缩和上下文预算模块。
+- 修改 session 存储格式时，修改 `packages/agent/session/`，不要在 Runtime 或 TUI 中直接处理文件。
+- 修改会话切换行为时，优先修改 `SessionController`，Runtime 只负责注入依赖。
+- 修改模型流式展示时，修改 Agent 事件和 `packages/tui/`，不要让 Provider 客户端直接访问 UI。
+- 新增工具时遵循工具注册流程，不把工具实现放入 Agent 或 Runtime。
+- 修改 MCP 生命周期时集中在 `McpManager`，不要在命令组件中创建或关闭连接。
+
+## 代码规范
+
+- 使用 TypeScript，保持现有模块边界和命名风格。
+- 代码注释使用中文。
+- 每次新增或修改方法时，在方法上一行添加一行中文注释，说明方法作用。未改动的方法保持不变。
+- Provider 细节只放在 Provider 客户端中，核心 Agent 只使用统一协议。
+- 保持异步取消、文件写入顺序和 session 状态的一致性。
+- 不要直接修改 `dist/` 或 `node_modules/`。
+- 除非用户明确要求，不修改 `README.md`。
+
+## 运行和验证
+
+- Node.js 版本需要符合 `^20.19.0 || >=22.12.0`。
+- 安装依赖：
+
+```bash
+pnpm install
+```
+
+- 从源码启动：
+
+```bash
+pnpm start
+```
+
+- 类型检查：
 
 ```bash
 pnpm run typecheck
-pnpm test
+```
+
+- 构建：
+
+```bash
 pnpm run build
 ```
 
-`pnpm test` targets `tests/*.test.ts`; the test directory is currently empty, so this command may fail until tests are added. For documentation-only changes, code checks are optional.
+- 测试：
+
+```bash
+pnpm test
+```
+
+当前仓库没有测试文件。代码变更完成后至少运行 `pnpm run typecheck` 和 `pnpm run build`。新增测试后再运行 `pnpm test`。

@@ -16,11 +16,13 @@ import { SkillRegistry } from '../packages/skill'
 import { McpManager } from '../packages/mcp'
 import { ModelConfigStore } from './config/models'
 import { buildSystemPrompt } from './prompt'
+import { SessionController, SessionManager } from '../packages/agent/session'
 
 export interface ApplicationRuntimeOptions {
   modelConfig?: ModelConfigStore
   skills?: SkillRegistry
   mcp?: McpManager
+  sessions?: SessionManager
 }
 
 /** 负责组装应用依赖，并管理运行期间创建的资源。 */
@@ -28,13 +30,17 @@ export class ApplicationRuntime {
   private readonly modelConfig: ModelConfigStore
   private readonly skills: SkillRegistry
   private readonly mcp: McpManager
+  private readonly sessions: SessionManager
   private agent?: VantaAgent
+  private sessionController?: SessionController
   private shutdownPromise?: Promise<void>
 
+  /** 初始化配置、Skill、MCP、session 和 Agent 运行依赖。 */
   constructor(options: ApplicationRuntimeOptions = {}) {
     this.modelConfig = options.modelConfig ?? new ModelConfigStore()
     this.skills = options.skills ?? new SkillRegistry()
     this.mcp = options.mcp ?? new McpManager()
+    this.sessions = options.sessions ?? new SessionManager()
   }
 
   /** 创建并启动 Agent 与 TUI。 */
@@ -73,6 +79,8 @@ export class ApplicationRuntime {
         toolManage,
         systemPrompt
       })
+      this.sessionController = new SessionController(this.sessions, this.agent)
+      await this.sessionController.create({ modelId: profile.id })
 
       new VantaUI(
         this.agent,
@@ -80,6 +88,7 @@ export class ApplicationRuntime {
         id => this.modelConfig.select(id),
         this.skills,
         this.mcp,
+        this.sessionController,
         () => {
           void this.shutdown()
         }
@@ -101,4 +110,5 @@ export class ApplicationRuntime {
 
     return this.shutdownPromise
   }
+
 }

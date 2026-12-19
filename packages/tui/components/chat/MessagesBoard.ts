@@ -5,6 +5,7 @@ import { createThinkingVisibility } from './thinkingVisibility'
 import { createToolVisibility } from './toolVisibility'
 import { ErrorBlock } from './errorBlock'
 import { NoticeBlock } from './noticeBlock'
+import type { ConversationMessage } from '../../../agent/protocol'
 
 type MessagesType =
   | { role: 'user', content: string }
@@ -93,6 +94,40 @@ class MessagesBoard extends Container {
         break
       }
     }
+  }
+
+  /** 用已保存的统一消息重建当前 session 的可见历史。 */
+  public loadConversation(messages: readonly ConversationMessage[]): void {
+    this.clear()
+    this.currentMessage = new AssistantMessages(this.thinkingVisibility, this.toolVisibility)
+    let isNewMessage = true
+    let blockId = 0
+
+    for (const message of messages) {
+      if (message.role === 'user') {
+        this.addChild(new UserMessages(message.content))
+        isNewMessage = true
+        continue
+      }
+      if (message.role !== 'assistant') continue
+
+      for (const block of message.content) {
+        if (block.type === 'text' || block.type === 'thinking') {
+          this.ensureCurrentMessage(isNewMessage)
+          this.currentMessage.updateMessage(
+            block.text,
+            block.type,
+            `history:${blockId++}`
+          )
+          isNewMessage = false
+        } else if (block.type === 'tool_call') {
+          this.ensureCurrentMessage(isNewMessage)
+          this.currentMessage.addToolCall(block.id, block.name, block.arguments)
+          isNewMessage = false
+        }
+      }
+    }
+    this.tui.requestRender()
   }
 
   private ensureCurrentMessage(isNewMessage: boolean): void {

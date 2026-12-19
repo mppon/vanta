@@ -18,11 +18,28 @@ import { SlashCommandRegistry } from './commands'
 import { createEffortCommand } from './commands/effort'
 import { createCompactCommand } from './commands/compact'
 import { createModelCommand } from './commands/model'
+import { createSessionCommands } from './commands/session'
 import { createMcpCommands } from './commands/mcp'
 import type { McpManager } from '../mcp'
 import { createSkillCommands } from './commands/skill'
 import type { SkillRegistry } from '../skill'
 import { expandSkillInvocation } from '../skill/invocation'
+import type { Session } from '../agent/session'
+
+interface SessionActions {
+  /** 返回当前 session id。 */
+  currentId(): string | undefined
+  /** 列出可恢复的 session。 */
+  list(): Promise<import('../agent/session').SessionSummary[]>
+  /** 创建新的 session。 */
+  create(): Promise<Session>
+  /** 恢复指定 session。 */
+  resume(id: string): Promise<Session>
+  /** Fork 指定或当前 session。 */
+  fork(id?: string): Promise<Session>
+  /** 删除指定 session，并在需要时返回新的当前 session。 */
+  remove(id: string): Promise<Session | undefined>
+}
 
 class VantaUI {
   private tui: TuiAltScreen
@@ -39,7 +56,8 @@ class VantaUI {
   private pendingSkillLoad?: AbortController
   private submitting = false
 
-  constructor(agent: VantaAgent, models: readonly ClientProfile[], saveModelSelection: (id: string) => void, skills: SkillRegistry, mcp: McpManager, onQuit?: () => void) {
+  /** 初始化 TUI、命令、会话控制和 Agent 事件订阅。 */
+  constructor(agent: VantaAgent, models: readonly ClientProfile[], saveModelSelection: (id: string) => void, skills: SkillRegistry, mcp: McpManager, sessions: SessionActions, onQuit?: () => void) {
     this.agent = agent
     this.skills = skills
     const terminal = new ProcessTerminal();
@@ -47,6 +65,17 @@ class VantaUI {
     this.loaderContainer = new Container();
     this.msgboard = new MessagesBoard(this.tui)
     this.commandRegistry = new SlashCommandRegistry([
+      ...createSessionCommands({
+        currentId: () => sessions.currentId(),
+        list: () => sessions.list(),
+        create: () => sessions.create(),
+        resume: id => sessions.resume(id),
+        fork: id => sessions.fork(id),
+        remove: id => sessions.remove(id),
+        showSelector: create => this.selectorHost.show(create),
+        onChanged: session => this.onSessionChanged(session),
+        showStatus: content => this.msgboard.appendMessages({ role: 'notice', content })
+      }),
       createEffortCommand({
         agent,
         showSelector: create => this.selectorHost.show(create)
@@ -176,6 +205,18 @@ class VantaUI {
 
   private onToolStart(event: ToolStartEvent) {
     this.showLoader(`${event.displayName}...`)
+  }
+
+  /** 切换可见历史并显示当前 session 状态。 */
+  private onSessionChanged(session: Session) {
+    if (this.agent.isRunning) throw new Error('Cannot switch session while the agent is running.')
+    this.msgboard.loadConversation(session.messages)
+    this.isNewMessage = true
+    this.hideLoader()
+    this.msgboard.appendMessages({
+      role: 'notice',
+      content: `Session ${session.metadata.title || session.metadata.id} is active.`
+    })
   }
 
   private async onSubmit(text: string) {
