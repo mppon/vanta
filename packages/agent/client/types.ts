@@ -1,7 +1,11 @@
 import type { ToolDefinition } from '../../tool/base'
-import type { AgentMessage } from '../types'
+import type {
+  ClientProtocol,
+  ConversationMessage,
+  ModelEvent
+} from '../protocol'
 
-export type ClientProtocol = 'anthropic-messages' | 'openai-responses'
+export type { ClientProtocol, ModelEvent } from '../protocol'
 
 export const REASONING_EFFORTS = [
     'low',
@@ -38,6 +42,7 @@ export interface ClientProfile {
 
 export interface ModelClient {
     readonly id: string
+    readonly protocol: ClientProtocol
     readonly model: string
     readonly contextWindow: number
     readonly maxOutputTokens: number
@@ -47,12 +52,10 @@ export interface ModelClient {
     setReasoningEffort(effort: ReasoningEffort): void
 
     sendMessages(
-        messages: AgentMessage[],
+        messages: ConversationMessage[],
         tools: ToolDefinition[],
         options: ModelRequestOptions
-    ): AsyncGenerator<YieldBlocks>
-
-    formatMessagesToText(messages: AgentMessage[]): string
+    ): AsyncGenerator<ModelEvent>
 
     sendPromptToLlm(
         prompt: string,
@@ -65,40 +68,3 @@ export interface ModelRequestOptions {
     maxOutputTokens: number
     signal?: AbortSignal
 }
-
-export interface MessageFlagBlocks {
-    type: 'start'
-}
-
-export interface ContentYieldBlocks {
-    type: 'text_delta' | 'thinking_delta'
-    blockId: string | number
-    partial: string
-    content: string
-}
-
-export interface ModelToolCall {
-    id: string
-    name: string
-    arguments: unknown
-}
-
-export interface MessageYieldBlocks {
-    type: 'end'
-    content_blocks: unknown[]
-    out: {
-        stop_reason: string
-        /** 仅完整结束且允许执行工具的响应为 true。 */
-        canExecuteToolCalls: boolean
-        toolCalls: ModelToolCall[]
-        usage: {
-            total_tokens?: number
-            input_tokens?: number
-            output_tokens?: number
-            read_cache_tokens?: number
-            write_cache_tokens?: number
-        }
-    }
-}
-
-export type YieldBlocks = ContentYieldBlocks | MessageYieldBlocks | MessageFlagBlocks

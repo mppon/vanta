@@ -1,29 +1,38 @@
 // https://platform.claude.com/docs/zh-CN/api/typescript/beta/messages/create
-import Anthropic from '@anthropic-ai/sdk';
-import type { ContentBlockParam, MessageParam, Tool, ToolResultBlockParam } from '@anthropic-ai/sdk/resources';
-import type { AgentMessage } from '../types';
+import Anthropic from '@anthropic-ai/sdk'
+import type { ContentBlockParam, MessageParam, Tool, ToolResultBlockParam } from '@anthropic-ai/sdk/resources'
+import type {
+  AssistantMessage,
+  ContentBlock,
+  ConversationMessage,
+  ModelEvent,
+  StopReason,
+  Usage
+} from '../protocol'
+import { normalizeModelError, ProtocolError } from '../protocol'
 import {
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_MAX_OUTPUT_TOKENS,
   DEFAULT_REASONING_EFFORT,
   DEFAULT_RESERVE_TOKENS,
   type ClientProfile,
-  type MessageYieldBlocks,
   type ModelClient,
   type ModelRequestOptions,
-  type ReasoningEffort,
-  type YieldBlocks
+  type ReasoningEffort
 } from './types'
+
+const PROTOCOL = 'anthropic-messages' as const
 
 class AnthropicClient implements ModelClient {
   public readonly id: string
+  public readonly protocol = PROTOCOL
   public readonly model: string
   public readonly contextWindow: number
   public readonly reserveTokens: number
   public readonly maxOutputTokens: number
 
   private currentReasoningEffort: ReasoningEffort
-  private client: Anthropic;
+  private client: Anthropic
 
   public get reasoningEffort() {
     return this.currentReasoningEffort
@@ -39,7 +48,7 @@ class AnthropicClient implements ModelClient {
     this.currentReasoningEffort = profile.reasoningEffort ?? DEFAULT_REASONING_EFFORT
     this.client = new Anthropic({
       apiKey: profile.apiKey,
-      baseURL: profile.baseURL,
+      baseURL: profile.baseURL
     })
   }
 
@@ -47,120 +56,148 @@ class AnthropicClient implements ModelClient {
     this.currentReasoningEffort = effort
   }
 
-  private formatMessagesToAnthropic(messages: AgentMessage[]): {
-    system: string, api_messages: MessageParam[]
-  } {
-    let system = ''
-    const api_messages: MessageParam[] = []
-    for (const msg of messages) {
-      if (msg.role === 'system') {
-        system += msg.content
+  private formatCanonicalAssistant(message: AssistantMessage): ContentBlockParam[] {
+    const content: ContentBlockParam[] = []
+    for (const block of message.content) {
+      if (block.type === 'text' || block.type === 'refusal') {
+        content.push({ type: 'text', text: block.text })
         continue
       }
-      if (msg.role === 'user') {
-        api_messages.push({
-          role: 'user',
-          content: msg.content
-        })
-        continue
-      }
-      if (msg.role === 'assistant') {
-        api_messages.push({
-          role: 'assistant',
-          content: msg.content_blocks as ContentBlockParam[]
-        })
-        continue
-      }
-      if (msg.role === 'tool') {
-        const content: ToolResultBlockParam[] = []
-        for (const res of msg.tool_results) {
-          content.push({
-            type: 'tool_result',
-            tool_use_id: res.tool_use_id,
-            content: res.content,
-            is_error: res.is_error
-          })
-        }
 
-        api_messages.push({
-          role: 'user',
-          content
-        })
+      // 思考块携带的签名只对原 Provider 有效，跨 Provider 时忽略该块。
+      if (block.type === 'thinking') continue
+
+      if (block.type === 'tool_call') {
+        content.push({
+          type: 'tool_use',
+          id: block.id,
+          name: block.name,
+          input: block.arguments
+        } as ContentBlockParam)
+        continue
+      }
+
+      if (block.provider === PROTOCOL) {
+        content.push(block.data as ContentBlockParam)
       }
     }
-    return { system, api_messages }
+    return content
   }
 
-  public async *sendMessages(
-    messages: AgentMessage[],
-    tools: Array<Tool> = [],
-    options: ModelRequestOptions
-  ): AsyncGenerator<YieldBlocks> {
-    // https://platform.claude.com/docs/zh-CN/build-with-claude/streaming
-    const { system, api_messages } = this.formatMessagesToAnthropic(messages)
-    const stream = this.client.messages.stream({
-      model: this.model,
-      messages: api_messages,
-      max_tokens: options.maxOutputTokens,
-      tools: tools,
-      system,
-      cache_control: { type: 'ephemeral' },
-      output_config: { effort: this.currentReasoningEffort }
-    },
-      {
-        signal: options.signal
-      }
-    );
-
-    const textPartials = new Map<number, string>()
-    const thinkingPartials = new Map<number, string>()
-
-    for await (const chunk of stream) {
-      if (chunk.type === 'message_start') {
-        yield {
-          type: 'start'
-        }
+  private formatMessagesToAnthropic(messages: ConversationMessage[]): {
+    system: string
+    apiMessages: MessageParam[]
+  } {
+    let system = ''
+    const apiMessages: MessageParam[] = []
+    for (const message of messages) {
+      if (message.role === 'system') {
+        system += message.content
         continue
       }
 
-      if (chunk.type === 'content_block_start') {
-        if (chunk.content_block.type === 'text') {
-          textPartials.set(chunk.index, chunk.content_block.text)
-        } else if (chunk.content_block.type === 'thinking') {
-          thinkingPartials.set(chunk.index, chunk.content_block.thinking)
-        }
+      if (message.role === 'user') {
+        apiMessages.push({
+          role: 'user',
+          content: message.content
+        })
         continue
       }
 
-      if (chunk.type !== 'content_block_delta') continue
-
-      if (chunk.delta.type === 'thinking_delta') {
-        const partial = (thinkingPartials.get(chunk.index) ?? '') + chunk.delta.thinking
-        thinkingPartials.set(chunk.index, partial)
-        yield {
-          type: 'thinking_delta',
-          blockId: chunk.index,
-          content: chunk.delta.thinking,
-          partial
-        }
-      } else if (chunk.delta.type === 'text_delta') {
-        const partial = (textPartials.get(chunk.index) ?? '') + chunk.delta.text
-        textPartials.set(chunk.index, partial)
-        yield {
-          type: 'text_delta',
-          blockId: chunk.index,
-          content: chunk.delta.text,
-          partial
-        }
+      if (message.role === 'assistant') {
+        const providerData = message.providerData
+        const content = providerData?.protocol === PROTOCOL && Array.isArray(providerData.value)
+          ? providerData.value as ContentBlockParam[]
+          : this.formatCanonicalAssistant(message)
+        apiMessages.push({ role: 'assistant', content })
+        continue
       }
+
+      const content: ToolResultBlockParam[] = message.toolResults.map(result => ({
+        type: 'tool_result',
+        tool_use_id: result.id,
+        content: result.content,
+        is_error: result.isError
+      }))
+      apiMessages.push({
+        role: 'user',
+        content
+      })
     }
+    return { system, apiMessages }
+  }
 
-    /** 由 SDK 合并完整内容、工具参数、停止原因和 usage，避免重复实现流聚合。 */
-    const message = await stream.finalMessage()
+  private getContentBlocks(content: Anthropic.Messages.ContentBlock[]): ContentBlock[] {
+    return content.map(block => {
+      if (block.type === 'text') {
+        return { type: 'text', text: block.text }
+      }
+      if (block.type === 'thinking') {
+        return {
+          type: 'thinking',
+          text: block.thinking,
+          providerData: block
+        }
+      }
+      if (block.type === 'redacted_thinking') {
+        return {
+          type: 'thinking',
+          text: '',
+          providerData: block
+        }
+      }
+      if (block.type === 'tool_use') {
+        return {
+          type: 'tool_call',
+          id: block.id,
+          name: block.name,
+          arguments: block.input
+        }
+      }
+      return {
+        type: 'provider',
+        provider: PROTOCOL,
+        data: block
+      }
+    })
+  }
+
+  private getStopReason(value: string | null | undefined): {
+    reason: StopReason
+    raw?: string
+  } {
+    const raw = value ?? 'end_turn'
+    switch (raw) {
+      case 'end_turn':
+        return { reason: 'end_turn', raw }
+      case 'tool_use':
+        return { reason: 'tool_use', raw }
+      case 'max_tokens':
+        return { reason: 'max_tokens', raw }
+      case 'stop_sequence':
+        return { reason: 'stop_sequence', raw }
+      case 'refusal':
+        return { reason: 'content_filter', raw }
+      default:
+        return { reason: 'incomplete', raw }
+    }
+  }
+
+  private getUsage(message: Anthropic.Message): Usage {
     const usage = message.usage
-    const readCacheTokens = usage.cache_read_input_tokens ?? 0
-    const writeCacheTokens = usage.cache_creation_input_tokens ?? 0
-    const inputTokens = usage.input_tokens + readCacheTokens + writeCacheTokens
+    const cacheReadTokens = usage.cache_read_input_tokens
+    const cacheWriteTokens = usage.cache_creation_input_tokens
+    const inputTokens = usage.input_tokens + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0)
+    return {
+      totalTokens: inputTokens + usage.output_tokens,
+      inputTokens,
+      outputTokens: usage.output_tokens,
+      cacheReadTokens: cacheReadTokens ?? undefined,
+      cacheWriteTokens: cacheWriteTokens ?? undefined
+    }
+  }
+
+  private formatMessageStop(message: Anthropic.Message): ModelEvent {
     const toolCalls = message.content
       .filter((block): block is Anthropic.Messages.ToolUseBlock => block.type === 'tool_use')
       .map(block => ({
@@ -168,66 +205,120 @@ class AnthropicClient implements ModelClient {
         name: block.name,
         arguments: block.input
       }))
-
-    const out: MessageYieldBlocks['out'] = {
-      stop_reason: message.stop_reason ?? 'end_turn',
-      canExecuteToolCalls: message.stop_reason === 'tool_use',
+    const stopReason = this.getStopReason(message.stop_reason)
+    const assistantMessage: AssistantMessage = {
+      role: 'assistant',
+      content: this.getContentBlocks(message.content),
       toolCalls,
-      usage: {
-        total_tokens: inputTokens + usage.output_tokens,
-        input_tokens: inputTokens,
-        output_tokens: usage.output_tokens,
-        read_cache_tokens: readCacheTokens,
-        write_cache_tokens: writeCacheTokens
+      stopReason: stopReason.reason,
+      rawStopReason: stopReason.raw,
+      canExecuteToolCalls: stopReason.reason === 'tool_use',
+      usage: this.getUsage(message),
+      providerData: {
+        protocol: PROTOCOL,
+        value: message.content
       }
     }
-
-    yield {
-      type: 'end',
-      content_blocks: message.content,
-      out
-    }
+    return { type: 'end', message: assistantMessage }
   }
 
-  public formatMessagesToText(messages: AgentMessage[]) {
-    const { api_messages } = this.formatMessagesToAnthropic(messages)
-    let text = ``
-    for (const msg of api_messages) {
-      if (msg.role === 'user') {
-        const content = Array.isArray(msg.content) ? JSON.stringify(msg.content) : msg.content
-        text += `\n\n User: ${content}`
+  public async *sendMessages(
+    messages: ConversationMessage[],
+    tools: Array<Tool> = [],
+    options: ModelRequestOptions
+  ): AsyncGenerator<ModelEvent> {
+    try {
+      // https://platform.claude.com/docs/zh-CN/build-with-claude/streaming
+      const { system, apiMessages } = this.formatMessagesToAnthropic(messages)
+      const stream = this.client.messages.stream({
+        model: this.model,
+        messages: apiMessages,
+        max_tokens: options.maxOutputTokens,
+        tools,
+        system,
+        cache_control: { type: 'ephemeral' },
+        output_config: { effort: this.currentReasoningEffort }
+      },
+        {
+          signal: options.signal
+        }
+      )
+
+      const textPartials = new Map<number, string>()
+      const thinkingPartials = new Map<number, string>()
+
+      for await (const chunk of stream) {
+        if (chunk.type === 'message_start') {
+          yield { type: 'start' }
+          continue
+        }
+
+        if (chunk.type === 'content_block_start') {
+          if (chunk.content_block.type === 'text') {
+            textPartials.set(chunk.index, chunk.content_block.text)
+          } else if (chunk.content_block.type === 'thinking') {
+            thinkingPartials.set(chunk.index, chunk.content_block.thinking)
+          }
+          continue
+        }
+
+        if (chunk.type !== 'content_block_delta') continue
+
+        if (chunk.delta.type === 'thinking_delta') {
+          const partial = (thinkingPartials.get(chunk.index) ?? '') + chunk.delta.thinking
+          thinkingPartials.set(chunk.index, partial)
+          yield {
+            type: 'thinking_delta',
+            blockId: chunk.index,
+            delta: chunk.delta.thinking,
+            partial
+          }
+        } else if (chunk.delta.type === 'text_delta') {
+          const partial = (textPartials.get(chunk.index) ?? '') + chunk.delta.text
+          textPartials.set(chunk.index, partial)
+          yield {
+            type: 'text_delta',
+            blockId: chunk.index,
+            delta: chunk.delta.text,
+            partial
+          }
+        }
       }
-      if (msg.role === 'assistant') {
-        const content = Array.isArray(msg.content) ? JSON.stringify(msg.content) : msg.content
-        text += `\n\n Assistant: ${content}`
-      }
+
+      /** 由 SDK 合并完整内容、工具参数、停止原因和 usage，避免重复实现流聚合。 */
+      const message = await stream.finalMessage()
+      yield this.formatMessageStop(message)
+    } catch (error) {
+      if (error instanceof ProtocolError) throw error
+      throw normalizeModelError(error, PROTOCOL)
     }
-    return text
   }
 
   public async sendPromptToLlm(prompt: string, options: ModelRequestOptions) {
-    const message = await this.client.messages.create({
-      model: this.model,
-      messages: [{
-        role: 'user',
-        content: prompt
-      }],
-      output_config: { effort: this.currentReasoningEffort },
-      max_tokens: options.maxOutputTokens
-    },
-      {
-        signal: options.signal
-      }
-    )
+    try {
+      const message = await this.client.messages.create({
+        model: this.model,
+        messages: [{
+          role: 'user',
+          content: prompt
+        }],
+        output_config: { effort: this.currentReasoningEffort },
+        max_tokens: options.maxOutputTokens
+      },
+        {
+          signal: options.signal
+        }
+      )
 
-    const text = message.content
-      .filter(block => block.type === 'text')
-      .map(block => block.text)
-      .join('\n')
-      .trim()
+      const text = message.content
+        .filter(block => block.type === 'text')
+        .map(block => block.text)
+        .join('\n')
+        .trim()
 
-    return {
-      text
+      return { text }
+    } catch (error) {
+      throw normalizeModelError(error, PROTOCOL)
     }
   }
 }

@@ -1,38 +1,31 @@
-export interface UserMessages {
-  role: 'user',
-  content: string,
-  compaction?: boolean,
-  summary?: string
-}
+/**
+ * 保留旧的导入路径，内部类型统一从 protocol 导出。
+ * 新代码应直接从 `packages/agent/protocol` 引入这些类型。
+ */
+export type {
+  AssistantMessage,
+  ClientProtocol,
+  ContentBlock,
+  ConversationMessage,
+  ProviderContentBlock,
+  ProviderMessageData,
+  SystemMessage,
+  ThinkingContentBlock,
+  TextContentBlock,
+  ToolCall,
+  ToolCallContentBlock,
+  ToolMessage,
+  ToolResult,
+  UserMessage,
+  Usage,
+  StopReason
+} from './protocol'
 
-export interface SystemMessages {
-  role: 'system',
-  content: string
-}
-export interface MessageToolResult {
-  tool_use_id: string
-  content: any
-  is_error?: boolean
-}
-export interface ToolMessages {
-  role: 'tool'
-  tool_results: Array<MessageToolResult>
-}
-
-export interface AssistantMessages {
-  role: 'assistant'
-  content_blocks: unknown[],
-  out: {
-    stop_reason: string
-    toolCalls: unknown[],
-    usage: {
-      total_tokens?: number
-      input_tokens?: number
-      output_tokens?: number
-      read_cache_tokens?: number
-      write_cache_tokens?: number
-    }
-  }
-}
-
-export type AgentMessage = UserMessages | SystemMessages | ToolMessages | AssistantMessages
+export type {
+  ConversationMessage as AgentMessage,
+  AssistantMessage as AssistantMessages,
+  MessageToolResult,
+  SystemMessage as SystemMessages,
+  ToolMessage as ToolMessages,
+  UserMessage as UserMessages
+} from './protocol'

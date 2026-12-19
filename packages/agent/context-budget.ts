@@ -1,5 +1,5 @@
 import type { ToolDefinition } from '../tool/base'
-import type { AgentMessage, AssistantMessages } from './types'
+import type { ConversationMessage, Usage } from './protocol'
 
 /** 为 token 估算误差、协议包装和模型输出预留的安全空间。 */
 export const CONTEXT_SAFETY_TOKENS = 4096
@@ -16,9 +16,9 @@ export interface ContextTokenEstimate {
 }
 
 /** 计算缓存读取 token 占总输入 token 的比例，作为缓存命中率。 */
-function calculateCacheHitPercent(usage: AssistantMessages['out']['usage']): number {
-  const inputTokens = usage.input_tokens ?? 0
-  const readCacheTokens = usage.read_cache_tokens ?? 0
+function calculateCacheHitPercent(usage: Usage): number {
+  const inputTokens = usage.inputTokens ?? 0
+  const readCacheTokens = usage.cacheReadTokens ?? 0
   if (inputTokens <= 0) return 0
 
   /** 防御服务端返回异常数据，命中率始终收敛到 0-100。 */
@@ -44,15 +44,15 @@ function estimateTextTokens(text: string): number {
 }
 
 /** 根据消息类型估算一条尚未被服务端 usage 覆盖的消息。 */
-export function estimateMessageTokens(message: AgentMessage): number {
+export function estimateMessageTokens(message: ConversationMessage): number {
   switch (message.role) {
     case 'system':
     case 'user':
       return estimateTextTokens(message.content)
     case 'assistant':
-      return estimateTextTokens(stringifyContent(message.content_blocks))
+      return estimateTextTokens(stringifyContent(message.content))
     case 'tool':
-      return message.tool_results.reduce(
+      return message.toolResults.reduce(
         (tokens, result) => tokens + estimateTextTokens(stringifyContent(result.content)),
         0
       )
@@ -67,7 +67,7 @@ export function estimateMessageTokens(message: AgentMessage): number {
  * usage，避免两者来自不同时间点的请求。
  */
 export function estimateContextTokens(
-  messages: AgentMessage[],
+  messages: ConversationMessage[],
   tools: ToolDefinition[]
 ): ContextTokenEstimate {
   let lastUsageIndex = -1
@@ -78,11 +78,11 @@ export function estimateContextTokens(
     const message = messages[index]
     if (message.role !== 'assistant') continue
 
-    const totalTokens = message.out.usage.total_tokens
+    const totalTokens = message.role === 'assistant' ? message.usage.totalTokens : undefined
     if (typeof totalTokens === 'number' && Number.isFinite(totalTokens) && totalTokens > 0) {
       lastUsageIndex = index
       usageTokens = totalTokens
-      cacheHitPercent = calculateCacheHitPercent(message.out.usage)
+      cacheHitPercent = calculateCacheHitPercent(message.usage)
       break
     }
   }

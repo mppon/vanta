@@ -1,8 +1,14 @@
-import { ToolManage, type ToolCall } from '../tool'
+import { ToolManage } from '../tool'
 import { type ToolDefinition } from '../tool/base'
 import type { ModelClient, ReasoningEffort } from './client'
 import { calculateMaxOutputTokens, estimateContextTokens } from './context-budget'
-import { type AgentMessage, type UserMessages } from './types'
+import {
+  type ConversationMessage,
+  type StopReason,
+  type ToolCall,
+  type UserMessage,
+  ProtocolError
+} from './protocol'
 import { compactionMessages } from './compaction'
 import { AgentState } from './state'
 
@@ -17,7 +23,7 @@ type ToolStartEvent = {
   displayName: string
 }
 
-/** 工具调用的载荷直接复用 tool 包的 ToolCall，避免两处结构定义漂移。 */
+/** 工具调用事件直接复用统一协议中的 ToolCall。 */
 type ToolCallEvent = ToolCall
 
 interface AgentListener {
@@ -30,7 +36,7 @@ interface AgentListener {
 
 class VantaAgent {
   private client: ModelClient
-  private messages: AgentMessage[]
+  private messages: ConversationMessage[]
   private toolManage: ToolManage
   private tools: ToolDefinition[]
   private listeners: AgentListener[]
@@ -51,7 +57,7 @@ class VantaAgent {
     })
   }
 
-  public createUserMessages(content: string): UserMessages {
+  public createUserMessages(content: string): UserMessage {
     return {
       role: 'user',
       content
@@ -125,7 +131,7 @@ class VantaAgent {
     }
   }
 
-  /**仅允许在空闲时切换 client；旧上下文不可跨协议复用，因此只保留 system 消息。*/
+  /** 仅允许在空闲时切换 client；历史消息由统一协议保留并交给新 Provider 转换。 */
   public switchClient(client: ModelClient) {
     if (this.state.isRunning) {
       throw new Error('Cannot switch client while the agent is running.')
@@ -133,10 +139,9 @@ class VantaAgent {
 
     this.client = client
     this.contextSize = client.contextWindow
-    this.messages = this.messages.filter(message => message.role === 'system')
   }
 
-  public async run(message: AgentMessage) {
+  public async run(message: ConversationMessage) {
     if (!this.client) return
     this.state.start()
     const controller = new AbortController()
@@ -149,7 +154,7 @@ class VantaAgent {
         await this.compactContextIfNeeded(signal)
 
         const toolCalls: ToolCall[] = []
-        let stopReason: string | undefined
+        let stopReason: StopReason | undefined
         let receivedEnd = false
         const { tokens: usedTokens } = estimateContextTokens(this.messages, this.tools)
         const maxOutputTokens = calculateMaxOutputTokens(
@@ -172,20 +177,16 @@ class VantaAgent {
           }
           if (event.type === 'end') {
             receivedEnd = true
-            stopReason = event.out.stop_reason
-            this.messages.push({
-              role: 'assistant',
-              content_blocks: event.content_blocks,
-              out: event.out
-            })
+            stopReason = event.message.stopReason
+            this.messages.push(event.message)
 
-            for (const toolCall of event.out.toolCalls) {
+            for (const toolCall of event.message.toolCalls) {
               toolCalls.push(toolCall)
               this.listeners.forEach(listener => listener.onToolCall(toolCall))
             }
 
             if (toolCalls.length > 0) {
-              const content = event.out.canExecuteToolCalls && stopReason === 'tool_use'
+              const results = event.message.canExecuteToolCalls && stopReason === 'tool_use'
                 ? await this.toolManage.executeAll(toolCalls, { signal }, name => {
                   const toolEvent: ToolStartEvent = {
                     name,
@@ -194,9 +195,14 @@ class VantaAgent {
                   this.listeners.forEach(listener => listener.onToolStart(toolEvent))
                 })
                 : this.toolManage.rejectAll(toolCalls, stopReason)
+              const content = results.map(result => ({
+                id: result.tool_use_id,
+                content: result.content,
+                isError: result.is_error
+              }))
               this.messages.push({
                 role: 'tool',
-                tool_results: content
+                toolResults: content
               })
             }
           }
@@ -204,7 +210,9 @@ class VantaAgent {
 
         if (signal.aborted) break
         if (!receivedEnd) {
-          throw new Error('Model stream ended without a terminal response.')
+          throw new ProtocolError('Model stream ended without a terminal response.', {
+            provider: this.client.protocol
+          })
         }
 
         // 响应达到 token 上限时额外尝试一次压缩，为后续请求释放上下文。
@@ -228,3 +236,31 @@ export {
   type ToolCallEvent,
   type ToolStartEvent
 }
+
+export {
+  AgentError,
+  CancellationError,
+  ModelError,
+  ProtocolError,
+  normalizeModelError
+} from './protocol'
+
+export type {
+  AssistantMessage,
+  ClientProtocol,
+  ContentBlock,
+  ConversationMessage,
+  ModelEvent,
+  ProviderContentBlock,
+  ProviderMessageData,
+  StopReason,
+  SystemMessage,
+  ThinkingContentBlock,
+  TextContentBlock,
+  ToolCall,
+  ToolCallContentBlock,
+  ToolMessage,
+  ToolResult,
+  Usage,
+  UserMessage
+} from './protocol'
