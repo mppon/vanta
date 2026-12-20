@@ -78,6 +78,7 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 
 - `VantaAgent` 负责 Agent 回合编排：模型请求、工具调用循环、上下文压缩、取消、模型切换和 session 持久化回调。
 - Agent 保存统一的 `ConversationMessage[]`。
+- Agent 的上下文 entry 同时保留对应的 session entry id，压缩边界使用稳定 id 记录。
 - Agent 通过 `AgentSessionPersistence` 写入 session，不直接访问文件系统。
 - Agent 可以切换模型和 session，但只能在空闲状态切换。
 - Agent 不导入 Provider SDK，不直接调用 TUI，不负责 session 列表 UI。
@@ -86,14 +87,14 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 
 - `context-budget.ts` 负责 token 估算、缓存命中率和输出 token 预算。
 - `compaction.ts` 负责根据统一消息生成压缩摘要和新的上下文消息。
-- 压缩完成后，Agent 通过 `SessionManager.replaceMessages()` 更新 transcript 快照。
+- 压缩完成后，Agent 通过 session 持久化回调追加 compaction record，并保存第一条保留消息的 entry id。
 - 压缩模块不直接写文件，不操作 TUI。
 
 ### `packages/agent/session/`
 
 - `SessionCatalog` 负责 session 元数据，包括标题、预览、状态、模型、工作目录和更新时间。
-- `SessionStore` 负责 JSONL transcript 的读写、追加、替换和串行化。
-- `SessionManager` 协调 Catalog 和 Store，提供新建、列出、显式恢复、追加消息、压缩快照、fork 和删除。
+- `SessionStore` 负责带 entry id 的 JSONL transcript、compaction record 的读取写入和串行化。
+- `SessionManager` 协调 Catalog 和 Store，提供新建、列出、显式恢复、追加消息、compaction record、fork 和删除。
 - `SessionController` 负责当前 session 的激活，并把 session 持久化能力绑定到 Agent。
 - session 默认按工作目录隔离存储在 `~/.vanta/agent/sessions/` 下。
 - 启动时创建新 session，不自动恢复最近 session。
@@ -149,7 +150,7 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 
 - 持久化消息使用统一的 `ConversationMessage`。
 - 完整用户消息、助手消息和工具结果会写入 JSONL transcript。
-- 上下文压缩会替换当前 session 的消息快照，旧的压缩前历史不会通过当前快照恢复。
+- transcript 保留完整消息和 compaction record。恢复时使用最新 compaction record 的摘要和 `firstKeptEntryId` 重建 Agent 上下文。
 - Provider 专属的 reasoning 数据可以保存在 `providerData`，同一 Provider 恢复时原样使用，跨 Provider 时由适配器决定是否忽略。
 - Session fork 会复制当前历史并生成新的 session id，原 session 保持不变。
 - Session 列表使用元数据文件，不应为展示列表读取所有完整 transcript。

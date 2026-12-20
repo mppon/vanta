@@ -20,6 +20,12 @@ type NoneCutPoint = {
 
 type CutPointResult = UserCutPoint | AssistantCutPoint | NoneCutPoint
 
+export interface CompactionResult {
+    messages: ConversationMessage[]
+    summaryMessage: ConversationMessage
+    firstKeptIndex: number
+}
+
 /** 使保留区间内产生于压缩前的 assistant usage 失效。 */
 function invalidateAssistantUsage(messages: ConversationMessage[]): ConversationMessage[] {
     return messages.map(message => {
@@ -153,7 +159,11 @@ function buildCompactionMessage(summary: string): ConversationMessage {
 }
 
 /**压缩会话内容 */
-export async function compactionMessages(AgentMessages: ConversationMessage[], client: ModelClient, signal: AbortSignal): Promise<ConversationMessage[]> {
+export async function compactionMessages(
+    AgentMessages: ConversationMessage[],
+    client: ModelClient,
+    signal: AbortSignal
+): Promise<CompactionResult | undefined> {
 
     // 找最后一次的summary
     let lastKeptEntry = AgentMessages.findLastIndex((msg) => msg.role === 'user' && msg.compaction)
@@ -167,13 +177,13 @@ export async function compactionMessages(AgentMessages: ConversationMessage[], c
 
     const res = findFirstKeptEntryId(AgentMessages, lastKeptEntry)
     if (res.type === 'none') {
-        return AgentMessages
+        return undefined
     }
 
     if (res.type === 'user') {
         const { firstKeptEntryId } = res
         /** 切点之前没有新消息时，避免重复摘要已有的 checkpoint。 */
-        if (firstKeptEntryId <= lastKeptEntry + 1) return AgentMessages
+        if (firstKeptEntryId <= lastKeptEntry + 1) return undefined
         const systemMessage = AgentMessages[0]
         const inputMessages = AgentMessages.slice(lastKeptEntry + 1, firstKeptEntryId)
         const text = formatConversationToText(inputMessages)
@@ -186,11 +196,15 @@ export async function compactionMessages(AgentMessages: ConversationMessage[], c
         const compactionMessage = buildCompactionMessage(summary)
         // 重新构建消息列表，保留系统消息、用户消息和压缩后的助手消息
         const retainedMessages = invalidateAssistantUsage(AgentMessages.slice(firstKeptEntryId))
-        return [
-            systemMessage,
-            compactionMessage,
-            ...retainedMessages
-        ]
+        return {
+            messages: [
+                systemMessage,
+                compactionMessage,
+                ...retainedMessages
+            ],
+            summaryMessage: compactionMessage,
+            firstKeptIndex: firstKeptEntryId
+        }
     }
     if (res.type === 'assistant') {
         const { firstKeptEntryId, turnStart } = res
@@ -208,12 +222,16 @@ export async function compactionMessages(AgentMessages: ConversationMessage[], c
         const compactionMessage = buildCompactionMessage(summary)
         // 重新构建消息列表，保留系统消息、用户消息和压缩后的助手消息
         const retainedMessages = invalidateAssistantUsage(AgentMessages.slice(firstKeptEntryId))
-        return [
-            systemMessage,
-            compactionMessage,
-            ...retainedMessages
-        ]
+        return {
+            messages: [
+                systemMessage,
+                compactionMessage,
+                ...retainedMessages
+            ],
+            summaryMessage: compactionMessage,
+            firstKeptIndex: firstKeptEntryId
+        }
     }
 
-    return AgentMessages
+    return undefined
 }

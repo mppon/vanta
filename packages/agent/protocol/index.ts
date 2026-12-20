@@ -89,6 +89,7 @@ export interface ProviderMessageData {
 export interface UserMessage {
   role: 'user'
   content: string
+  entryId?: string
   compaction?: boolean
   summary?: string
 }
@@ -96,16 +97,19 @@ export interface UserMessage {
 export interface SystemMessage {
   role: 'system'
   content: string
+  entryId?: string
 }
 
 export interface ToolMessage {
   role: 'tool'
   toolResults: ToolResult[]
+  entryId?: string
 }
 
 export interface AssistantMessage {
   role: 'assistant'
   content: ContentBlock[]
+  entryId?: string
   toolCalls: ToolCall[]
   stopReason: StopReason
   rawStopReason?: string

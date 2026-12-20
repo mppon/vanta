@@ -9,6 +9,8 @@ export type {
   ForkSessionOptions,
   NewSessionOptions,
   Session,
+  SessionCompactionEntry,
+  SessionMessageEntry,
   SessionStatus,
   SessionSummary
 } from './types'

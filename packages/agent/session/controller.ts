@@ -5,6 +5,8 @@ import type {
   ForkSessionOptions,
   NewSessionOptions,
   Session,
+  SessionCompactionEntry,
+  SessionMessageEntry,
   SessionSummary
 } from './types'
 
@@ -15,8 +17,8 @@ interface SessionAgent {
 
 interface SessionAgentPersistence {
   id: string
-  appendMessage(message: ConversationMessage): Promise<void>
-  replaceMessages(messages: ConversationMessage[]): Promise<void>
+  appendMessage(message: ConversationMessage): Promise<SessionMessageEntry>
+  appendCompaction(message: ConversationMessage, firstKeptEntryId?: string): Promise<SessionCompactionEntry>
 }
 
 /** 协调 SessionManager 与 Agent，负责当前 session 的切换和分支操作。 */
@@ -78,14 +80,18 @@ export class SessionController {
     return await this.create()
   }
 
-  /** 将 session 绑定到 Agent，并切换 Agent 的历史消息。 */
+  /** 将 session 绑定到 Agent，并切换消息和对应 entry id。 */
   private activate(session: Session): void {
     this.currentSession = session
     this.agent.switchSession({
       id: session.metadata.id,
       appendMessage: message => this.manager.appendMessage(session.metadata.id, message),
-      replaceMessages: messages => this.manager.replaceMessages(session.metadata.id, messages)
-    }, session.messages)
+      appendCompaction: (message, firstKeptEntryId) => this.manager.appendCompaction(
+        session.metadata.id,
+        message,
+        firstKeptEntryId
+      )
+    }, session.contextMessages)
   }
 }
 

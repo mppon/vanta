@@ -9,6 +9,8 @@ import type {
   ForkSessionOptions,
   NewSessionOptions,
   Session,
+  SessionCompactionEntry,
+  SessionMessageEntry,
   SessionStatus,
   SessionSummary
 } from './types'
@@ -55,7 +57,7 @@ export class SessionManager {
       await this.catalog.remove(metadata.id).catch(() => {})
       throw error
     }
-    return { metadata, messages: [] }
+    return { metadata, messages: [], contextMessages: [] }
   }
 
   /** 列出当前项目可恢复的 session。 */
@@ -67,32 +69,36 @@ export class SessionManager {
   public async resume(id: string): Promise<Session> {
     const metadata = await this.catalog.get(id)
     if (!metadata) throw new Error(`Session not found: ${id}`)
-    return {
-      metadata,
-      messages: await this.store.readMessages(id)
-    }
+    const snapshot = await this.store.readSnapshot(id)
+    return { metadata, ...snapshot }
   }
 
   /** 追加消息并更新 session 预览和活跃状态。 */
-  public async appendMessage(id: string, message: ConversationMessage): Promise<void> {
+  public async appendMessage(id: string, message: ConversationMessage): Promise<SessionMessageEntry> {
     await this.resumeMetadata(id)
-    await this.store.appendMessage(id, message)
+    const entry = await this.store.appendMessage(id, message)
     const preview = messagePreview(message)
     await this.catalog.update(id, {
       ...(preview ? { preview } : {}),
       status: 'active'
     })
+    return entry
   }
 
-  /** 替换完整消息快照，供上下文压缩后同步 transcript。 */
-  public async replaceMessages(id: string, messages: ConversationMessage[]): Promise<void> {
+  /** 追加压缩记录并保存第一条保留消息的 entry id。 */
+  public async appendCompaction(
+    id: string,
+    message: ConversationMessage,
+    firstKeptEntryId?: string
+  ): Promise<SessionCompactionEntry> {
     await this.resumeMetadata(id)
-    await this.store.replaceMessages(id, messages)
-    const preview = messages.map(messagePreview).findLast(Boolean)
+    const entry = await this.store.appendCompaction(id, message, firstKeptEntryId)
+    const preview = messagePreview(message)
     await this.catalog.update(id, {
       ...(preview ? { preview } : {}),
       status: 'active'
     })
+    return entry
   }
 
   /** 追加状态记录并更新 session 元数据状态。 */
@@ -114,15 +120,17 @@ export class SessionManager {
     })
 
     try {
-      for (const message of source.messages) {
-        await this.store.appendMessage(fork.metadata.id, message)
-      }
+      await this.store.copy(id, fork.metadata.id)
       const preview = source.messages.map(messagePreview).findLast(Boolean) ?? fork.metadata.preview
       const metadata = await this.catalog.update(fork.metadata.id, {
         ...(preview ? { preview } : {}),
         status: 'active'
       })
-      return { metadata, messages: [...source.messages] }
+      return {
+        metadata,
+        messages: [...source.messages],
+        contextMessages: source.contextMessages.map(message => ({ ...message }))
+      }
     } catch (error) {
       await this.remove(fork.metadata.id).catch(() => {})
       throw error

@@ -16,9 +16,24 @@ export interface SessionSummary {
   parentSessionId?: string
 }
 
+export interface SessionMessageEntry {
+  type: 'message'
+  id: string
+  message: ConversationMessage
+}
+
+export interface SessionCompactionEntry {
+  type: 'compaction'
+  id: string
+  summary: string
+  firstKeptEntryId: string
+  message: ConversationMessage
+}
+
 export interface Session {
   metadata: SessionSummary
   messages: ConversationMessage[]
+  contextMessages: ConversationMessage[]
 }
 
 export interface NewSessionOptions {

@@ -9,8 +9,12 @@ import {
   type UserMessage,
   ProtocolError
 } from './protocol'
-import { compactionMessages } from './compaction'
+import { compactionMessages, type CompactionResult } from './compaction'
 import { AgentState } from './state'
+import type {
+  SessionCompactionEntry,
+  SessionMessageEntry
+} from './session/types'
 
 type VantAgentOptions = {
   client: ModelClient
@@ -22,10 +26,10 @@ type VantAgentOptions = {
 
 export interface AgentSessionPersistence {
   id: string
-  /** 追加一条消息到当前 session。 */
-  appendMessage(message: ConversationMessage): Promise<void>
-  /** 用完整消息列表替换当前 session transcript。 */
-  replaceMessages(messages: ConversationMessage[]): Promise<void>
+  /** 追加一条消息到当前 session 并返回 entry id。 */
+  appendMessage(message: ConversationMessage): Promise<SessionMessageEntry>
+  /** 追加压缩记录并保存第一条保留消息的 entry id。 */
+  appendCompaction(message: ConversationMessage, firstKeptEntryId?: string): Promise<SessionCompactionEntry>
 }
 
 type ToolStartEvent = {
@@ -54,11 +58,14 @@ class VantaAgent {
   private state: AgentState
   private controller?: AbortController
   private session?: AgentSessionPersistence
+
   /** 初始化模型客户端、工具管理器、系统提示和可选会话持久化。 */
   constructor(options: VantAgentOptions) {
     this.client = options.client
     this.session = options.session
-    this.messages = (options.initialMessages ?? []).filter(message => message.role !== 'system')
+    this.messages = (options.initialMessages ?? [])
+      .filter(message => message.role !== 'system')
+      .map(message => ({ ...message }))
     this.toolManage = options.toolManage
     this.tools = this.toolManage.getAllToolsDefinition()
     this.listeners = []
@@ -124,8 +131,9 @@ class VantaAgent {
       name: 'context_compaction',
       displayName: 'Compacting'
     }))
-    this.messages = await compactionMessages(this.messages, this.client, signal)
-    await this.persistConversation()
+    const compacted = await compactionMessages(this.messages, this.client, signal)
+    if (!compacted) return
+    await this.persistConversation(compacted)
   }
 
   /** 手动压缩已完成的会话，沿用自动压缩的近期上下文保留策略。 */
@@ -136,9 +144,8 @@ class VantaAgent {
     try {
       const compacted = await compactionMessages(this.messages, this.client, controller.signal)
       if (controller.signal.aborted) return false
-      if (compacted === this.messages) return false
-      this.messages = compacted
-      await this.persistConversation()
+      if (!compacted) return false
+      await this.persistConversation(compacted)
       return true
     } finally {
       this.controller = undefined
@@ -157,7 +164,7 @@ class VantaAgent {
   }
 
   /** 切换当前会话；只保留当前 system prompt，历史消息由调用方提供。 */
-  public switchSession(session: AgentSessionPersistence, messages: ConversationMessage[] = []) {
+  public switchSession(session: AgentSessionPersistence, entries: ConversationMessage[] = []) {
     if (this.state.isRunning) {
       throw new Error('Cannot switch session while the agent is running.')
     }
@@ -165,7 +172,9 @@ class VantaAgent {
     this.session = session
     this.messages = [
       { role: 'system', content: this.getSystemPrompt() },
-      ...messages.filter(message => message.role !== 'system')
+      ...entries
+        .filter(message => message.role !== 'system')
+        .map(message => ({ ...message }))
     ]
   }
 
@@ -182,8 +191,10 @@ class VantaAgent {
     const signal = controller.signal
     this.controller = controller
     try {
-      this.messages.push(message)
-      await this.persistMessage(message)
+      const userMessage: ConversationMessage = { ...message }
+      this.messages.push(userMessage)
+      const persistedUser = await this.persistMessage(userMessage)
+      if (persistedUser) userMessage.entryId = persistedUser.id
 
       while (true) {
         await this.compactContextIfNeeded(signal)
@@ -213,8 +224,10 @@ class VantaAgent {
           if (event.type === 'end') {
             receivedEnd = true
             stopReason = event.message.stopReason
-            this.messages.push(event.message)
-            await this.persistMessage(event.message)
+            const assistantMessage: ConversationMessage = { ...event.message }
+            this.messages.push(assistantMessage)
+            const persistedAssistant = await this.persistMessage(assistantMessage)
+            if (persistedAssistant) assistantMessage.entryId = persistedAssistant.id
 
             for (const toolCall of event.message.toolCalls) {
               toolCalls.push(toolCall)
@@ -236,11 +249,13 @@ class VantaAgent {
                 content: result.content,
                 isError: result.is_error
               }))
-              this.messages.push({
+              const toolMessage: ConversationMessage = {
                 role: 'tool',
                 toolResults: content
-              })
-              await this.persistMessage(this.messages[this.messages.length - 1]!)
+              }
+              this.messages.push(toolMessage)
+              const persistedTool = await this.persistMessage(toolMessage)
+              if (persistedTool) toolMessage.entryId = persistedTool.id
             }
           }
         }
@@ -268,16 +283,22 @@ class VantaAgent {
   }
 
   /** 将一条新消息追加到当前 session transcript。 */
-  private async persistMessage(message: ConversationMessage): Promise<void> {
-    await this.session?.appendMessage(message)
+  private async persistMessage(message: ConversationMessage): Promise<SessionMessageEntry | undefined> {
+    return await this.session?.appendMessage(message)
   }
 
-  /** 用当前完整消息重写 session transcript，通常用于上下文压缩后。 */
-  private async persistConversation(): Promise<void> {
-    if (!this.session) return
-    await this.session.replaceMessages(
-      this.messages.filter(message => message.role !== 'system')
+  /** 保存压缩记录并把生成的 entry id 绑定到当前上下文。 */
+  private async persistConversation(compacted: CompactionResult): Promise<void> {
+    const firstKeptEntryId = this.messages[compacted.firstKeptIndex]?.entryId
+    const persisted = await this.session?.appendCompaction(
+      compacted.summaryMessage,
+      firstKeptEntryId
     )
+    this.messages = compacted.messages.map(message => (
+      message === compacted.summaryMessage && persisted
+        ? { ...message, entryId: persisted.id }
+        : message
+    ))
   }
 
   /** 从当前消息列表中读取系统提示。 */
