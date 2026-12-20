@@ -1,4 +1,4 @@
-import { BaseTool, type ToolExecutionContext, type ToolResult } from "./base"
+import { BaseTool, type ToolExecutionContext, type ToolImage, type ToolResult } from "./base"
 import { BashTool } from './bash'
 import { EditFileTool } from './edit'
 import { FindTool } from './find'
@@ -7,6 +7,7 @@ import { LsTool } from './ls'
 import { LoadSkillTool } from './skill'
 import { McpTool } from './mcp'
 import { ReadFileTool } from './read'
+import { ReadImageTool } from './read-image'
 import { WriteFileTool } from './write'
 import Schema, { type Validator } from 'typebox/schema'
 import { parseStreamingJson } from './utils/json-parse'
@@ -21,6 +22,7 @@ export interface ToolCallResult {
   tool_use_id: string
   content: string
   is_error: boolean
+  images?: ToolImage[]
 }
 
 class ToolManage {
@@ -130,7 +132,8 @@ class ToolManage {
           : {
               tool_use_id: call.id,
               content: result.content,
-              is_error: !result.success
+              is_error: !result.success,
+              ...(result.images ? { images: result.images } : {})
             })
       } catch (error) {
         results.push(context.signal?.aborted
@@ -224,5 +227,8 @@ export {
   McpTool,
   ToolManage,
   ReadFileTool,
+  ReadImageTool,
   WriteFileTool
 }
+
+export type { ToolImage, ToolResult }

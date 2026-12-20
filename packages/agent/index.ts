@@ -4,6 +4,7 @@ import type { ModelClient, ReasoningEffort } from './client'
 import { calculateMaxOutputTokens, estimateContextTokens } from './context-budget'
 import {
   type ConversationMessage,
+  type ImageContentBlock,
   type StopReason,
   type ToolCall,
   type UserMessage,
@@ -77,10 +78,12 @@ class VantaAgent {
     })
   }
 
-  public createUserMessages(content: string): UserMessage {
+  /** 创建带有可选图片附件的统一用户消息。 */
+  public createUserMessages(content: string, images: ImageContentBlock[] = []): UserMessage {
     return {
       role: 'user',
-      content
+      content,
+      ...(images.length > 0 ? { images } : {})
     }
   }
 
@@ -247,7 +250,10 @@ class VantaAgent {
               const content = results.map(result => ({
                 id: result.tool_use_id,
                 content: result.content,
-                isError: result.is_error
+                isError: result.is_error,
+                ...(result.images
+                  ? { images: result.images.map(image => ({ ...image, type: 'image' as const })) }
+                  : {})
               }))
               const toolMessage: ConversationMessage = {
                 role: 'tool',
@@ -330,6 +336,7 @@ export type {
   ClientProtocol,
   ContentBlock,
   ConversationMessage,
+  ImageContentBlock,
   ModelEvent,
   ProviderContentBlock,
   ProviderMessageData,

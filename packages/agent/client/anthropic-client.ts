@@ -56,6 +56,7 @@ class AnthropicClient implements ModelClient {
     this.currentReasoningEffort = effort
   }
 
+  /** 将统一助手消息转换成 Anthropic 内容块。 */
   private formatCanonicalAssistant(message: AssistantMessage): ContentBlockParam[] {
     const content: ContentBlockParam[] = []
     for (const block of message.content) {
@@ -77,6 +78,18 @@ class AnthropicClient implements ModelClient {
         continue
       }
 
+      if (block.type === 'image') {
+        content.push({
+          type: 'image',
+          source: {
+            type: 'base64',
+            media_type: block.mimeType,
+            data: block.data
+          }
+        } as ContentBlockParam)
+        continue
+      }
+
       if (block.provider === PROTOCOL) {
         content.push(block.data as ContentBlockParam)
       }
@@ -84,6 +97,7 @@ class AnthropicClient implements ModelClient {
     return content
   }
 
+  /** 将统一会话消息转换成 Anthropic 请求消息。 */
   private formatMessagesToAnthropic(messages: ConversationMessage[]): {
     system: string
     apiMessages: MessageParam[]
@@ -97,9 +111,22 @@ class AnthropicClient implements ModelClient {
       }
 
       if (message.role === 'user') {
+        const content = message.images?.length
+          ? [
+              { type: 'text', text: message.content },
+              ...message.images.map(image => ({
+                type: 'image',
+                source: {
+                  type: 'base64',
+                  media_type: image.mimeType,
+                  data: image.data
+                }
+              }))
+            ] as ContentBlockParam[]
+          : message.content
         apiMessages.push({
           role: 'user',
-          content: message.content
+          content
         })
         continue
       }
@@ -116,7 +143,19 @@ class AnthropicClient implements ModelClient {
       const content: ToolResultBlockParam[] = message.toolResults.map(result => ({
         type: 'tool_result',
         tool_use_id: result.id,
-        content: result.content,
+        content: result.images?.length
+          ? [
+              { type: 'text', text: result.content },
+              ...result.images.map(image => ({
+                type: 'image',
+                source: {
+                  type: 'base64',
+                  media_type: image.mimeType,
+                  data: image.data
+                }
+              }))
+            ] as ToolResultBlockParam['content']
+          : result.content,
         is_error: result.isError
       }))
       apiMessages.push({

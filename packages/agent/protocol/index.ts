@@ -28,6 +28,13 @@ export interface TextContentBlock {
   text: string
 }
 
+/** 图片内容块，data 使用 base64 编码。 */
+export interface ImageContentBlock {
+  type: 'image'
+  data: string
+  mimeType: string
+}
+
 /** 思考内容块；providerData 用于保留目标协议要求的签名或加密字段。 */
 export interface ThinkingContentBlock {
   type: 'thinking'
@@ -58,6 +65,7 @@ export interface ProviderContentBlock {
 
 export type ContentBlock =
   | TextContentBlock
+  | ImageContentBlock
   | ThinkingContentBlock
   | ToolCallContentBlock
   | RefusalContentBlock
@@ -75,6 +83,7 @@ export interface ToolResult {
   id: string
   content: string
   isError: boolean
+  images?: ImageContentBlock[]
 }
 
 /** 兼容旧名称；新代码使用 ToolResult。 */
@@ -89,6 +98,7 @@ export interface ProviderMessageData {
 export interface UserMessage {
   role: 'user'
   content: string
+  images?: ImageContentBlock[]
   entryId?: string
   compaction?: boolean
   summary?: string
@@ -278,10 +288,13 @@ export function normalizeModelError(error: unknown, provider?: ClientProtocol): 
 export function formatConversationToText(messages: ConversationMessage[]): string {
   return messages.map(message => {
     if (message.role === 'system') return `\n\n System: ${message.content}`
-    if (message.role === 'user') return `\n\n User: ${message.content}`
+    if (message.role === 'user') {
+      const imageHint = message.images?.length ? ` [${message.images.length} image attachment(s)]` : ''
+      return `\n\n User: ${message.content}${imageHint}`
+    }
     if (message.role === 'tool') {
       return message.toolResults
-        .map(result => `\n\n Tool Call Output: ${JSON.stringify({ id: result.id, content: result.content, isError: result.isError })}`)
+        .map(result => `\n\n Tool Call Output: ${JSON.stringify({ id: result.id, content: result.content, isError: result.isError, images: result.images?.map(image => ({ mimeType: image.mimeType })) })}`)
         .join('')
     }
 
@@ -292,6 +305,7 @@ export function formatConversationToText(messages: ConversationMessage[]): strin
       if (block.type === 'tool_call') {
         return `Tool Call: ${JSON.stringify({ id: block.id, name: block.name, arguments: block.arguments })}`
       }
+      if (block.type === 'image') return `Image (${block.mimeType})`
       return `Provider Content (${block.provider})`
     }).join('\n')
     return `\n\n Assistant: ${content}`

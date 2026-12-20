@@ -13,6 +13,7 @@ declare module '@earendil-works/pi-tui' {
     'vanta.app.quit': true
     'vanta.thinking.toggle': true
     'vanta.tools.toggle': true
+    'vanta.image.paste': true
   }
 }
 
@@ -29,6 +30,14 @@ const VANTA_KEYBINDINGS: KeybindingDefinitions = {
   'vanta.tools.toggle': {
     defaultKeys: 'ctrl+o',
     description: 'Toggle tool blocks'
+  },
+  'vanta.image.paste': {
+    defaultKeys: process.platform === 'darwin'
+      ? 'ctrl+v'
+      : process.platform === 'win32'
+        ? 'alt+v'
+        : [],
+    description: 'Paste an image path from the system clipboard'
   }
 }
 

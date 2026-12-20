@@ -8,6 +8,7 @@ import {
   LsTool,
   LoadSkillTool,
   ReadFileTool,
+  ReadImageTool,
   ToolManage,
   WriteFileTool
 } from '../packages/tool'
@@ -56,6 +57,7 @@ export class ApplicationRuntime {
       const toolManage = new ToolManage([
         new BashTool(),
         new ReadFileTool(),
+        new ReadImageTool(),
         new WriteFileTool(),
         new EditFileTool(),
         new GrepTool(),

@@ -6,7 +6,7 @@ import {
   VStack,
   CancellableLoader
 } from "@earendil-works/pi-tui";
-import type { ToolCallEvent, ToolStartEvent, VantaAgent } from "../agent";
+import type { ConversationMessage, ImageContentBlock, ToolCallEvent, ToolStartEvent, VantaAgent } from "../agent";
 import { createModelClient, type ClientProfile } from '../agent/client'
 import { MessagesBoard } from './components/chat/MessagesBoard'
 import { EditorComponent } from './components/chat/editorComponent'
@@ -25,6 +25,8 @@ import { createSkillCommands } from './commands/skill'
 import type { SkillRegistry } from '../skill'
 import { expandSkillInvocation } from '../skill/invocation'
 import type { Session } from '../agent/session'
+import { isImageTooLargeError } from '../utils/image'
+import { readClipboardContent } from './image-clipboard'
 
 interface SessionActions {
   /** 返回当前 session id。 */
@@ -41,6 +43,11 @@ interface SessionActions {
   remove(id: string): Promise<Session | undefined>
 }
 
+interface PendingImage {
+  marker: string
+  image: ImageContentBlock
+}
+
 class VantaUI {
   private tui: TuiAltScreen
   private loaderContainer: Container
@@ -55,6 +62,8 @@ class VantaUI {
   private readonly skills: SkillRegistry
   private pendingSkillLoad?: AbortController
   private submitting = false
+  private readonly pendingImages: PendingImage[] = []
+  private nextImageNumber = 1
 
   /** 初始化 TUI、命令、会话控制和 Agent 事件订阅。 */
   constructor(agent: VantaAgent, models: readonly ClientProfile[], saveModelSelection: (id: string) => void, skills: SkillRegistry, mcp: McpManager, sessions: SessionActions, onQuit?: () => void) {
@@ -119,7 +128,8 @@ class VantaUI {
       () => this.abort(),
       () => this.msgboard.toggleThinking(),
       () => this.msgboard.toggleTools(),
-      this.commandRegistry.getAutocompleteCommands()
+      this.commandRegistry.getAutocompleteCommands(),
+      () => this.readClipboardContentForEditor()
     )
     this.selectorHost = new SelectorHost(this.tui, this.editor)
     this.footer = new Footer(agent, process.cwd(), () => this.tui.requestRender())
@@ -162,6 +172,41 @@ class VantaUI {
       onToolCall: this.onToolCall.bind(this),
       onToolStart: this.onToolStart.bind(this)
     })
+  }
+
+  /** 读取剪贴板内容，将图片注册为待发送附件或返回普通文本。 */
+  private async readClipboardContentForEditor(): Promise<string | undefined> {
+    try {
+      const content = await readClipboardContent()
+      if (content.type === 'text') return content.text
+      if (content.type === 'empty') {
+        this.msgboard.appendMessages({
+          role: 'notice',
+          content: 'Clipboard does not contain supported image or text content.'
+        })
+        return undefined
+      }
+
+      const marker = `[Image #${this.nextImageNumber++}]`
+      this.pendingImages.push({
+        marker,
+        image: {
+          type: 'image',
+          data: content.image.data,
+          mimeType: content.image.mimeType
+        }
+      })
+      return marker
+    } catch (error) {
+      if (isImageTooLargeError(error)) {
+        this.msgboard.appendMessages({
+          role: 'notice',
+          content: error.message
+        })
+        return undefined
+      }
+      throw error
+    }
   }
 
   private onTexting(content: string, blockId: string | number) {
@@ -210,6 +255,8 @@ class VantaUI {
   /** 切换可见历史并显示当前 session 状态。 */
   private onSessionChanged(session: Session) {
     if (this.agent.isRunning) throw new Error('Cannot switch session while the agent is running.')
+    this.pendingImages.length = 0
+    this.syncNextImageNumber(session.messages)
     this.msgboard.loadConversation(session.messages)
     this.isNewMessage = true
     this.hideLoader()
@@ -219,6 +266,20 @@ class VantaUI {
     })
   }
 
+  /** 根据已恢复消息中的图片标记计算下一个可用序号。 */
+  private syncNextImageNumber(messages: readonly ConversationMessage[]): void {
+    let highestNumber = 0
+    const markerPattern = /\[Image #(\d+)\]/g
+    for (const message of messages) {
+      if (message.role !== 'user') continue
+      for (const match of message.content.matchAll(markerPattern)) {
+        highestNumber = Math.max(highestNumber, Number(match[1]))
+      }
+    }
+    this.nextImageNumber = highestNumber + 1
+  }
+
+  /** 处理编辑器提交，并把引用的剪贴板图片附加到用户消息。 */
   private async onSubmit(text: string) {
     try {
       /** 去除输入首尾空白后再进行命令匹配或发送消息。 */
@@ -226,8 +287,12 @@ class VantaUI {
       if (!normalizedText) return
 
       const commandHandled = await this.commandRegistry.execute(normalizedText)
-      if (commandHandled) return
-      await this.submitTask(normalizedText)
+      if (commandHandled) {
+        this.pendingImages.length = 0
+        return
+      }
+      const images = this.takePendingImages(normalizedText)
+      await this.submitTask(normalizedText, undefined, images)
     } catch (error) {
       /** 命令或提交失败时在对话中保留错误，避免异常被静默丢弃。 */
       const content = error instanceof Error ? error.message : String(error)
@@ -235,8 +300,8 @@ class VantaUI {
     }
   }
 
-  /** 命令与普通消息共用提交入口；仅展示原始命令，模型接收展开后的 Skill。 */
-  private async submitTask(task: string, skillName?: string) {
+  /** 命令与普通消息共用提交入口；普通消息可以携带剪贴板图片附件。 */
+  private async submitTask(task: string, skillName?: string, images: ImageContentBlock[] = []) {
     if (this.submitting || this.agent.isRunning) throw new Error('Agent is already running.')
     this.submitting = true
     this.editor.setDisabled(true)
@@ -250,7 +315,7 @@ class VantaUI {
         if (controller.signal.aborted) throw new Error('Operation aborted')
         this.pendingSkillLoad = undefined
       }
-      const userMessage = this.agent.createUserMessages(content)
+      const userMessage = this.agent.createUserMessages(content, images)
       this.msgboard.appendMessages(userMessage)
       this.showLoader('Connecting...')
       await this.agent.run(userMessage)
@@ -263,6 +328,15 @@ class VantaUI {
       this.editor.setDisabled(false)
       this.submitting = false
     }
+  }
+
+  /** 只提取仍然存在于输入文本中的图片标记，并清空待发送附件。 */
+  private takePendingImages(text: string): ImageContentBlock[] {
+    const images = this.pendingImages
+      .filter(item => text.includes(item.marker))
+      .map(item => item.image)
+    this.pendingImages.length = 0
+    return images
   }
 
   private abort() {

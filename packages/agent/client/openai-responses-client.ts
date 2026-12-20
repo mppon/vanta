@@ -76,9 +76,17 @@ class OpenAIResponsesClient implements ModelClient {
     this.currentReasoningEffort = effort
   }
 
-  private formatToolResult(result: ToolResult): string {
-    if (!result.isError) return result.content
-    return JSON.stringify({ error: result.content })
+  /** 将统一工具结果转换成 OpenAI function_call_output。 */
+  private formatToolResult(result: ToolResult): string | ResponseInputItem.FunctionCallOutput['output'] {
+    const text = result.isError ? JSON.stringify({ error: result.content }) : result.content
+    if (!result.images?.length) return text
+    return [
+      { type: 'input_text', text },
+      ...result.images.map(image => ({
+        type: 'input_image' as const,
+        image_url: `data:${image.mimeType};base64,${image.data}`
+      }))
+    ]
   }
 
   /**
@@ -116,6 +124,18 @@ class OpenAIResponsesClient implements ModelClient {
         continue
       }
 
+      if (block.type === 'image') {
+        otherItems.push({
+          type: 'message',
+          role: 'user',
+          content: [{
+            type: 'input_image',
+            image_url: `data:${block.mimeType};base64,${block.data}`
+          }]
+        } as ResponseInputItem)
+        continue
+      }
+
       if (block.provider === PROTOCOL) {
         otherItems.push(block.data as ResponseInputItem)
       }
@@ -134,6 +154,7 @@ class OpenAIResponsesClient implements ModelClient {
     return input
   }
 
+  /** 将统一会话消息转换成 OpenAI Responses 请求输入。 */
   private formatMessagesToOpenAI(messages: ConversationMessage[]): {
     instructions?: string
     input: ResponseInput
@@ -148,10 +169,20 @@ class OpenAIResponsesClient implements ModelClient {
       }
 
       if (message.role === 'user') {
+        const content = message.images?.length
+          ? [
+              { type: 'input_text' as const, text: message.content },
+              ...message.images.map(image => ({
+                type: 'input_image' as const,
+                detail: 'auto' as const,
+                image_url: `data:${image.mimeType};base64,${image.data}`
+              }))
+            ]
+          : message.content
         input.push({
           role: 'user',
           type: 'message',
-          content: message.content
+          content
         })
         continue
       }

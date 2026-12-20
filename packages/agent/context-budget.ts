@@ -6,6 +6,7 @@ export const CONTEXT_SAFETY_TOKENS = 4096
 
 const MIN_MAX_OUTPUT_TOKENS = 1
 const APPROXIMATE_CHARS_PER_TOKEN = 4
+const APPROXIMATE_IMAGE_TOKENS = 1024
 
 export interface ContextTokenEstimate {
   tokens: number
@@ -47,8 +48,9 @@ function estimateTextTokens(text: string): number {
 export function estimateMessageTokens(message: ConversationMessage): number {
   switch (message.role) {
     case 'system':
-    case 'user':
       return estimateTextTokens(message.content)
+    case 'user':
+      return estimateTextTokens(message.content) + (message.images?.length ?? 0) * APPROXIMATE_IMAGE_TOKENS
     case 'assistant':
       return estimateTextTokens(stringifyContent(message.content))
     case 'tool':

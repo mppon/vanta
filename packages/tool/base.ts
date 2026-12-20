@@ -1,6 +1,12 @@
+export interface ToolImage {
+  data: string;
+  mimeType: string;
+}
+
 export interface ToolResult {
   success: boolean;
   content: string;
+  images?: ToolImage[];
   error?: {
     code: string;
     message: string;
