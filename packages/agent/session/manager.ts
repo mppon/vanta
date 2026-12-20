@@ -89,7 +89,7 @@ export class SessionManager {
   public async appendCompaction(
     id: string,
     message: ConversationMessage,
-    firstKeptEntryId?: string
+    firstKeptEntryId: string
   ): Promise<SessionCompactionEntry> {
     await this.resumeMetadata(id)
     const entry = await this.store.appendCompaction(id, message, firstKeptEntryId)

@@ -18,7 +18,7 @@ interface SessionAgent {
 interface SessionAgentPersistence {
   id: string
   appendMessage(message: ConversationMessage): Promise<SessionMessageEntry>
-  appendCompaction(message: ConversationMessage, firstKeptEntryId?: string): Promise<SessionCompactionEntry>
+  appendCompaction(message: ConversationMessage, firstKeptEntryId: string): Promise<SessionCompactionEntry>
 }
 
 /** 协调 SessionManager 与 Agent，负责当前 session 的切换和分支操作。 */

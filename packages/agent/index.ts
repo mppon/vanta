@@ -29,7 +29,7 @@ export interface AgentSessionPersistence {
   /** 追加一条消息到当前 session 并返回 entry id。 */
   appendMessage(message: ConversationMessage): Promise<SessionMessageEntry>
   /** 追加压缩记录并保存第一条保留消息的 entry id。 */
-  appendCompaction(message: ConversationMessage, firstKeptEntryId?: string): Promise<SessionCompactionEntry>
+  appendCompaction(message: ConversationMessage, firstKeptEntryId: string): Promise<SessionCompactionEntry>
 }
 
 type ToolStartEvent = {
@@ -290,9 +290,12 @@ class VantaAgent {
   /** 保存压缩记录并把生成的 entry id 绑定到当前上下文。 */
   private async persistConversation(compacted: CompactionResult): Promise<void> {
     const firstKeptEntryId = this.messages[compacted.firstKeptIndex]?.entryId
+    if (this.session && !firstKeptEntryId) {
+      throw new Error('Cannot persist compaction without first kept entry id.')
+    }
     const persisted = await this.session?.appendCompaction(
       compacted.summaryMessage,
-      firstKeptEntryId
+      firstKeptEntryId!
     )
     this.messages = compacted.messages.map(message => (
       message === compacted.summaryMessage && persisted

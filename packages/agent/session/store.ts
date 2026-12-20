@@ -98,7 +98,7 @@ export class SessionStore {
   public async appendCompaction(
     id: string,
     message: ConversationMessage,
-    firstKeptEntryId?: string
+    firstKeptEntryId: string
   ): Promise<SessionCompactionEntry> {
     return await this.enqueue(id, async () => {
       const entryId = randomUUID()
@@ -109,7 +109,7 @@ export class SessionStore {
         id: entryId,
         timestamp: Date.now(),
         summary,
-        firstKeptEntryId: firstKeptEntryId ?? entryId,
+        firstKeptEntryId,
         message
       }
       await this.appendRecord(id, record)
