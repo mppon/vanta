@@ -2,6 +2,7 @@ import {
   Container,
   ProcessTerminal,
   ScrollView,
+  Spacer,
   TuiAltScreen,
   VStack,
   CancellableLoader
@@ -58,6 +59,7 @@ class VantaUI {
   private editor: EditorComponent
   private selectorHost: SelectorHost
   private loader?: CancellableLoader
+  private topGap: Spacer
   private isNewMessage: boolean
   private footer: Footer
   private commandRegistry: SlashCommandRegistry
@@ -141,8 +143,10 @@ class VantaUI {
     this.selectorHost = new SelectorHost(this.tui, this.editor)
     this.footer = new Footer(agent, process.cwd(), () => this.tui.requestRender())
     const controls = new Container()
-    controls.addChild(this.pendingQueue)
+    this.topGap = new Spacer(1)
+    controls.addChild(this.topGap)
     controls.addChild(this.loaderContainer)
+    controls.addChild(this.pendingQueue)
     controls.addChild(this.selectorHost)
     controls.addChild(this.footer)
     this.tui.setLayoutRoot(new VStack([
@@ -262,7 +266,7 @@ class VantaUI {
     this.showLoader(`${event.displayName}...`)
   }
 
-  /** 同步底部排队区里的 follow-up 预览，skill 调用保持简洁展示。 */
+  /** 同步底部排队区里的 follow-up 预览，数量由队列摘要行统一展示。 */
   private onQueueChanged(queued: readonly UserMessage[]) {
     this.pendingQueue.setMessages(queued.map(message => formatSkillInvocation(message.content)))
     this.tui.requestRender()
@@ -463,11 +467,14 @@ class VantaUI {
     } else {
       this.loader.setMessage(message)
     }
+    /** Loader 自带一行空行，运行时隐藏固定间隔，避免底部多出两行空白。 */
+    this.topGap.setLines(0)
     this.tui.requestRender()
   }
 
   // 请求结束后销毁并移除 Loader，确保动画和占用的布局同时消失。
   private hideLoader() {
+    this.topGap.setLines(1)
     if (!this.loader) return
     this.loader.dispose()
     this.loaderContainer.removeChild(this.loader)
