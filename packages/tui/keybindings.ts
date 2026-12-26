@@ -14,6 +14,8 @@ declare module '@earendil-works/pi-tui' {
     'vanta.thinking.toggle': true
     'vanta.tools.toggle': true
     'vanta.image.paste': true
+    'vanta.message.followUp': true
+    'vanta.message.dequeue': true
   }
 }
 
@@ -38,6 +40,14 @@ const VANTA_KEYBINDINGS: KeybindingDefinitions = {
         ? 'alt+v'
         : [],
     description: 'Paste an image path from the system clipboard'
+  },
+  'vanta.message.followUp': {
+    defaultKeys: 'alt+enter',
+    description: 'Queue follow-up message'
+  },
+  'vanta.message.dequeue': {
+    defaultKeys: 'alt+up',
+    description: 'Restore queued messages to editor'
   }
 }
 

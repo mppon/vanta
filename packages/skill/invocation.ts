@@ -20,3 +20,11 @@ export function parseSkillInvocation(content: string): { name: string, task: str
   if (!match) return undefined
   return { name: match[1], task: match[2] ?? '' }
 }
+
+/** 把消息内容格式化为手动调用的简洁展示文本，非 skill 调用原样返回。 */
+export function formatSkillInvocation(content: string): string {
+  const invocation = parseSkillInvocation(content)
+  return invocation
+    ? `/skill:${invocation.name}${invocation.task ? ` ${invocation.task}` : ''}`
+    : content
+}

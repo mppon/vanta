@@ -1,15 +1,13 @@
 import { Box, Container, Markdown } from "@earendil-works/pi-tui";
 import { getMarkdownTheme } from "../theme";
 import chalk from "chalk";
-import { parseSkillInvocation } from '../../../skill/invocation'
+import { formatSkillInvocation } from '../../../skill/invocation'
 
 class UserMessages extends Container {
+  /** 渲染用户消息，skill 调用按简洁命令形式展示。 */
   constructor(content: string) {
     super()
-    const invocation = parseSkillInvocation(content)
-    const display = invocation
-      ? `/skill:${invocation.name}${invocation.task ? ` ${invocation.task}` : ''}`
-      : content
+    const display = formatSkillInvocation(content)
     const markdown = new Markdown(
       `❯ ${display}`,
       0,

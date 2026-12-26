@@ -47,6 +47,8 @@ interface AgentListener {
   onThinking: (content: string, blockId: string | number) => void
   onToolCall: (event: ToolCallEvent) => void
   onToolStart: (event: ToolStartEvent) => void
+  onQueueChanged?: (queued: readonly UserMessage[]) => void
+  onUserMessageDequeued?: (message: UserMessage) => void
 }
 
 class VantaAgent {
@@ -59,6 +61,8 @@ class VantaAgent {
   private state: AgentState
   private controller?: AbortController
   private session?: AgentSessionPersistence
+  /** 运行中排队的 follow-up 消息，只存在于内存中，被消费时才写入上下文和 session。 */
+  private followUpQueue: UserMessage[] = []
 
   /** 初始化模型客户端、工具管理器、系统提示和可选会话持久化。 */
   constructor(options: VantAgentOptions) {
@@ -107,6 +111,47 @@ class VantaAgent {
 
   public get isRunning() {
     return this.state.isRunning
+  }
+
+  /** 运行中把一条用户消息放入 follow-up 队列，等当前轮结束后再发送。 */
+  public followUp(message: UserMessage): void {
+    if (!this.state.isRunning) {
+      throw new Error('Agent is not running.')
+    }
+    this.followUpQueue.push({ ...message })
+    this.notifyQueueChanged()
+  }
+
+  /** 返回当前排队消息的只读快照，供界面展示。 */
+  public getFollowUpQueue(): readonly UserMessage[] {
+    return [...this.followUpQueue]
+  }
+
+  /** 清空 follow-up 队列并返回被移除的消息。 */
+  public clearFollowUps(): UserMessage[] {
+    const queued = this.followUpQueue
+    this.followUpQueue = []
+    if (queued.length > 0) this.notifyQueueChanged()
+    return queued
+  }
+
+  /** 把当前队列快照通知给监听者。 */
+  private notifyQueueChanged(): void {
+    const queued = this.getFollowUpQueue()
+    this.listeners.forEach(listener => listener.onQueueChanged?.(queued))
+  }
+
+  /** 取出队首消息并作为普通用户消息写入上下文和 session。 */
+  private async dequeueFollowUp(): Promise<boolean> {
+    const queued = this.followUpQueue.shift()
+    if (!queued) return false
+    const userMessage: UserMessage = { ...queued }
+    this.messages.push(userMessage)
+    const persisted = await this.persistMessage(userMessage)
+    if (persisted) userMessage.entryId = persisted.id
+    this.notifyQueueChanged()
+    this.listeners.forEach(listener => listener.onUserMessageDequeued?.(userMessage))
+    return true
   }
 
   public abort() {
@@ -279,12 +324,16 @@ class VantaAgent {
         }
 
         if (toolCalls.length === 0) {
-          break
+          // 本轮没有工具调用时先尝试消费 follow-up 队列，有排队消息则继续下一轮。
+          if (!await this.dequeueFollowUp()) break
+          continue
         }
       }
     } finally {
       this.controller = undefined
       this.state.finish()
+      // 任何结束路径都清空队列，避免未发送的消息带到下一次运行。
+      this.clearFollowUps()
     }
   }
 

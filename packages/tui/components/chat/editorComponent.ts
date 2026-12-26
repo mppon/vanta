@@ -13,7 +13,9 @@ import { matchesBinding } from '../../keybindings'
 class EditorComponent extends Container {
   private readonly tui: TUI
   private editor: Editor
+  private readonly onSubmit: (text: string) => void
   private readonly onEscape: () => void
+  private readonly onDequeue: () => void
   private readonly onToggleThinking: () => void
   private readonly onToggleTools: () => void
   private readonly onPasteClipboard?: () => Promise<string | undefined>
@@ -29,6 +31,7 @@ class EditorComponent extends Container {
     tui: TUI,
     onSubmit: (text: string) => void,
     onEscape: () => void,
+    onDequeue: () => void,
     onToggleThinking: () => void,
     onToggleTools: () => void,
     commands: SlashCommand[] = [],
@@ -36,7 +39,9 @@ class EditorComponent extends Container {
   ) {
     super()
     this.tui = tui
+    this.onSubmit = onSubmit
     this.onEscape = onEscape
+    this.onDequeue = onDequeue
     this.onToggleThinking = onToggleThinking
     this.onToggleTools = onToggleTools
     this.onPasteClipboard = onPasteClipboard
@@ -75,6 +80,15 @@ class EditorComponent extends Container {
       void this.pasteClipboard()
       return
     }
+    /** alt+enter 复用 Enter 的提交路径，空闲时普通提交、运行中入队。 */
+    if (matchesBinding(data, 'vanta.message.followUp') && !this.editor.isShowingAutocomplete()) {
+      this.submitEditorText()
+      return
+    }
+    if (matchesBinding(data, 'vanta.message.dequeue')) {
+      this.onDequeue()
+      return
+    }
     /** 补全打开时由编辑器先处理 Esc，其余情况交给会话处理。 */
     if (matchesKey(data, 'escape') && !this.editor.isShowingAutocomplete()) {
       this.onEscape()
@@ -98,8 +112,24 @@ class EditorComponent extends Container {
   public setText(text: string) {
     this.editor.setText(text)
   }
+
+  /** 返回编辑器当前文本，供排队消息回填时与现有输入拼接。 */
+  public getText() {
+    return this.editor.getText()
+  }
+
   public setDisabled(disabled: boolean) {
     this.editor.disableSubmit = disabled;
+  }
+
+  /** 取当前文本并按统一提交路径发送，供 alt+enter 复用 Enter 行为。 */
+  private submitEditorText(): void {
+    /** 提交被禁用时保持编辑器内容，与 Enter 分支保持一致。 */
+    if (this.editor.disableSubmit) return
+    const text = (this.editor.getExpandedText() ?? this.editor.getText()).trim()
+    if (!text) return
+    this.editor.setText('')
+    this.onSubmit(text)
   }
 }
 

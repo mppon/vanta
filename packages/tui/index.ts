@@ -6,9 +6,10 @@ import {
   VStack,
   CancellableLoader
 } from "@earendil-works/pi-tui";
-import type { ConversationMessage, ImageContentBlock, ToolCallEvent, ToolStartEvent, VantaAgent } from "../agent";
+import type { ConversationMessage, ImageContentBlock, ToolCallEvent, ToolStartEvent, UserMessage, VantaAgent } from "../agent";
 import { createModelClient, type ClientProfile } from '../agent/client'
 import { MessagesBoard } from './components/chat/MessagesBoard'
+import { PendingQueue } from './components/pendingQueue'
 import { EditorComponent } from './components/chat/editorComponent'
 import { Footer } from './components/footer'
 import { SelectorHost } from './components/selectorHost'
@@ -23,7 +24,7 @@ import { createMcpCommands } from './commands/mcp'
 import type { McpManager } from '../mcp'
 import { createSkillCommands } from './commands/skill'
 import type { SkillRegistry } from '../skill'
-import { expandSkillInvocation } from '../skill/invocation'
+import { expandSkillInvocation, formatSkillInvocation } from '../skill/invocation'
 import type { Session } from '../agent/session'
 import { isImageTooLargeError } from '../utils/image'
 import { readClipboardContent } from './image-clipboard'
@@ -53,6 +54,7 @@ class VantaUI {
   private loaderContainer: Container
   private agent: VantaAgent
   private msgboard: MessagesBoard
+  private pendingQueue: PendingQueue
   private editor: EditorComponent
   private selectorHost: SelectorHost
   private loader?: CancellableLoader
@@ -73,6 +75,7 @@ class VantaUI {
     this.tui = new TuiAltScreen(terminal);
     this.loaderContainer = new Container();
     this.msgboard = new MessagesBoard(this.tui)
+    this.pendingQueue = new PendingQueue()
     this.commandRegistry = new SlashCommandRegistry([
       ...createSessionCommands({
         currentId: () => sessions.currentId(),
@@ -116,7 +119,10 @@ class VantaUI {
           this.tui.requestRender()
         }
       }),
-      ...createSkillCommands(skills.list(), (name, task) => this.submitTask(task, name)),
+      ...createSkillCommands(skills.list(), (name, task) => {
+        if (this.agent.isRunning) return this.queueSkillFollowUp(name, task)
+        return this.submitTask(task, name)
+      }),
       ...createMcpCommands({
         manager: mcp,
         showStatus: content => this.msgboard.appendMessages({ role: 'notice', content })
@@ -126,6 +132,7 @@ class VantaUI {
       this.tui,
       (text) => this.onSubmit(text),
       () => this.abort(),
+      () => this.handleDequeue(),
       () => this.msgboard.toggleThinking(),
       () => this.msgboard.toggleTools(),
       this.commandRegistry.getAutocompleteCommands(),
@@ -134,6 +141,7 @@ class VantaUI {
     this.selectorHost = new SelectorHost(this.tui, this.editor)
     this.footer = new Footer(agent, process.cwd(), () => this.tui.requestRender())
     const controls = new Container()
+    controls.addChild(this.pendingQueue)
     controls.addChild(this.loaderContainer)
     controls.addChild(this.selectorHost)
     controls.addChild(this.footer)
@@ -170,7 +178,9 @@ class VantaUI {
       onTexting: this.onTexting.bind(this),
       onThinking: this.onThinking.bind(this),
       onToolCall: this.onToolCall.bind(this),
-      onToolStart: this.onToolStart.bind(this)
+      onToolStart: this.onToolStart.bind(this),
+      onQueueChanged: this.onQueueChanged.bind(this),
+      onUserMessageDequeued: this.onUserMessageDequeued.bind(this)
     })
   }
 
@@ -252,6 +262,19 @@ class VantaUI {
     this.showLoader(`${event.displayName}...`)
   }
 
+  /** 同步底部排队区里的 follow-up 预览，skill 调用保持简洁展示。 */
+  private onQueueChanged(queued: readonly UserMessage[]) {
+    this.pendingQueue.setMessages(queued.map(message => formatSkillInvocation(message.content)))
+    this.tui.requestRender()
+  }
+
+  /** 队列消息真正发送时作为普通用户消息上屏，并开启新的助手消息块。 */
+  private onUserMessageDequeued(message: UserMessage) {
+    this.msgboard.appendMessages({ role: 'user', content: message.content })
+    this.isNewMessage = true
+    this.showLoader('Running...')
+  }
+
   /** 切换可见历史并显示当前 session 状态。 */
   private onSessionChanged(session: Session) {
     if (this.agent.isRunning) throw new Error('Cannot switch session while the agent is running.')
@@ -292,6 +315,11 @@ class VantaUI {
         return
       }
       const images = this.takePendingImages(normalizedText)
+      if (this.agent.isRunning) {
+        /** 运行中的普通文本进入 follow-up 队列，真正发送时才上屏和落盘。 */
+        this.agent.followUp(this.agent.createUserMessages(normalizedText, images))
+        return
+      }
       await this.submitTask(normalizedText, undefined, images)
     } catch (error) {
       /** 命令或提交失败时在对话中保留错误，避免异常被静默丢弃。 */
@@ -302,31 +330,62 @@ class VantaUI {
 
   /** 命令与普通消息共用提交入口；普通消息可以携带剪贴板图片附件。 */
   private async submitTask(task: string, skillName?: string, images: ImageContentBlock[] = []) {
-    if (this.submitting || this.agent.isRunning) throw new Error('Agent is already running.')
+    if (this.submitting) throw new Error('Another request is already being submitted.')
     this.submitting = true
-    this.editor.setDisabled(true)
     try {
       this.showLoader(skillName ? 'Loading skill...' : 'Connecting...')
       let content = task
       if (skillName) {
         const controller = new AbortController()
         this.pendingSkillLoad = controller
-        content = await expandSkillInvocation(this.skills, skillName, task, controller.signal)
-        if (controller.signal.aborted) throw new Error('Operation aborted')
-        this.pendingSkillLoad = undefined
+        /** 展开 skill 正文期间禁用提交，避免窗口内的回车撞上 submitting 校验而报错。 */
+        this.editor.setDisabled(true)
+        try {
+          content = await expandSkillInvocation(this.skills, skillName, task, controller.signal)
+          if (controller.signal.aborted) throw new Error('Operation aborted')
+          this.pendingSkillLoad = undefined
+        } finally {
+          this.editor.setDisabled(false)
+        }
       }
-      const userMessage = this.agent.createUserMessages(content, images)
-      this.msgboard.appendMessages(userMessage)
-      this.showLoader('Connecting...')
-      await this.agent.run(userMessage)
+      await this.runUserMessage(this.agent.createUserMessages(content, images))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       this.msgboard.appendMessages({ role: 'error', content: message })
     } finally {
       this.pendingSkillLoad = undefined
       this.hideLoader()
-      this.editor.setDisabled(false)
       this.submitting = false
+    }
+  }
+
+  /** 上屏并发送一条已构造好的用户消息，结束时统一收起 Loader。 */
+  private async runUserMessage(userMessage: UserMessage) {
+    this.msgboard.appendMessages({ role: 'user', content: userMessage.content })
+    this.showLoader('Connecting...')
+    try {
+      await this.agent.run(userMessage)
+    } finally {
+      this.hideLoader()
+    }
+  }
+
+  /** 运行中先展开 skill 调用再入队，出队后与普通排队消息走同一条发送路径。 */
+  private async queueSkillFollowUp(name: string, task: string): Promise<void> {
+    const controller = new AbortController()
+    this.pendingSkillLoad = controller
+    try {
+      const content = await expandSkillInvocation(this.skills, name, task, controller.signal)
+      if (controller.signal.aborted) throw new Error('Operation aborted')
+      const userMessage = this.agent.createUserMessages(content)
+      /** 展开期间本轮可能已经结束，此时降级为普通提交，避免消息在入队时被丢弃。 */
+      if (!this.agent.isRunning) {
+        await this.runUserMessage(userMessage)
+        return
+      }
+      this.agent.followUp(userMessage)
+    } finally {
+      if (this.pendingSkillLoad === controller) this.pendingSkillLoad = undefined
     }
   }
 
@@ -339,8 +398,52 @@ class VantaUI {
     return images
   }
 
+  /** 按 pi 的 dequeue 语义把排队消息回填编辑器，保留当前输入并提示结果。 */
+  private handleDequeue(): void {
+    const restored = this.restoreQueuedMessages(true)
+    if (restored > 0) {
+      this.msgboard.appendMessages({
+        role: 'notice',
+        content: `Restored ${restored} queued message${restored > 1 ? 's' : ''} to editor.`
+      })
+    }
+    this.tui.requestRender()
+  }
+
+  /** 取出全部排队消息并拼回编辑器，可选在空队列时给出提示。 */
+  private restoreQueuedMessages(showEmptyNotice: boolean): number {
+    const queued = this.agent.clearFollowUps()
+    if (queued.length === 0) {
+      if (showEmptyNotice) {
+        this.msgboard.appendMessages({ role: 'notice', content: 'No queued messages to restore.' })
+      }
+      return 0
+    }
+    /** 队列消息按入队顺序用空行拼接，再接到编辑器现有文本前面。 */
+    const queuedText = queued.map(message => message.content).join('\n\n')
+    const currentText = this.editor.getText()
+    const combinedText = [queuedText, currentText].filter(text => text.trim()).join('\n\n')
+    this.editor.setText(combinedText)
+    for (const message of queued) this.restorePendingImages(message)
+    return queued.length
+  }
+
+  /** 回填文本中仍存在的图片标记对应的图片附件，并推进后续图片序号。 */
+  private restorePendingImages(message: UserMessage): void {
+    if (!message.images || message.images.length === 0) return
+    const markers = [...message.content.matchAll(/\[Image #(\d+)\]/g)]
+    message.images.forEach((image, index) => {
+      const match = markers[index]
+      if (!match) return
+      this.pendingImages.push({ marker: match[0], image: { ...image } })
+      this.nextImageNumber = Math.max(this.nextImageNumber, Number(match[1]) + 1)
+    })
+  }
+
   private abort() {
     this.pendingSkillLoad?.abort()
+    /** 中断前先把排队消息回填编辑器，避免未发送的输入被丢弃。 */
+    if (this.agent.isRunning) this.restoreQueuedMessages(false)
     this.agent.abort()
   }
 
