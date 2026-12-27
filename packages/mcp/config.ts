@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -7,49 +7,114 @@ export type McpServerConfig =
   | { type: 'stdio', command: string, args?: string[], env?: Record<string, string> }
   | { type: 'http', url: string, headers?: Record<string, string> }
 
+export type McpConfigEntry =
+  | { name: string, config: McpServerConfig, error?: undefined }
+  | { name: string, config?: undefined, error: string }
+
+export interface McpConfigLoadResult {
+  servers: McpConfigEntry[]
+  errors: string[]
+}
+
+/** 校验配置值是否为字符串键值对。 */
 function isStringMap(value: unknown): value is Record<string, string> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     && Object.values(value).every(entry => typeof entry === 'string')
 }
 
-/** 兼容 servers 和 mcpServers；缺少配置文件时不启用 MCP。 */
-export function loadMcpConfig(path = join(homedir(), '.vanta', 'agent', 'mcp.json')): Record<string, McpServerConfig> {
-  if (!existsSync(path)) return {}
-  const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
-  if (!value || typeof value !== 'object' || Array.isArray(value)
-    || (('servers' in value) === ('mcpServers' in value))) {
-    throw new Error(`Invalid MCP configuration in ${path}`)
+/** 校验 MCP Server 名称，避免工具名和日志中的歧义。 */
+function isValidServerName(name: string): boolean {
+  return /^[a-zA-Z0-9_-]+$/.test(name)
+}
+
+/** 校验并解析单个 Server 配置，失败时返回不含凭据的错误消息。 */
+function parseServerConfig(name: string, entry: unknown): McpServerConfig {
+  const label = `MCP server "${name}"`
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    throw new Error(`Invalid ${label}: expected an object`)
   }
-  const servers = 'servers' in value ? value.servers : 'mcpServers' in value ? value.mcpServers : undefined
+  const record = entry as Record<string, unknown>
+  if (record.type === 'http') {
+    if (typeof record.url !== 'string' || !/^https?:\/\//.test(record.url) || !URL.canParse(record.url)) {
+      throw new Error(`Invalid ${label}: HTTP server requires a valid http(s) url`)
+    }
+    if (record.headers !== undefined && !isStringMap(record.headers)) {
+      throw new Error(`Invalid ${label}: HTTP headers must be a string map`)
+    }
+    return {
+      type: 'http',
+      url: record.url,
+      ...(record.headers !== undefined ? { headers: record.headers } : {})
+    }
+  }
+  if (record.type === undefined || record.type === 'stdio') {
+    if (typeof record.command !== 'string' || !record.command.trim()) {
+      throw new Error(`Invalid ${label}: stdio server requires a command`)
+    }
+    if (record.args !== undefined
+      && (!Array.isArray(record.args) || !record.args.every((arg: unknown) => typeof arg === 'string'))) {
+      throw new Error(`Invalid ${label}: stdio args must be a string array`)
+    }
+    if (record.env !== undefined && !isStringMap(record.env)) {
+      throw new Error(`Invalid ${label}: stdio env must be a string map`)
+    }
+    return {
+      type: 'stdio',
+      command: record.command,
+      ...(record.args !== undefined ? { args: record.args } : {}),
+      ...(record.env !== undefined ? { env: record.env } : {})
+    }
+  }
+  throw new Error(`Invalid ${label}: unsupported type "${String(record.type)}"`)
+}
+
+/** 读取 MCP 配置并隔离单个 Server 的错误；缺少配置文件时不启用 MCP。 */
+export async function loadMcpConfig(
+  path = join(homedir(), '.vanta', 'agent', 'mcp.json')
+): Promise<McpConfigLoadResult> {
+  let content: string
+  try {
+    content = await readFile(path, 'utf8')
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? (error as { code?: unknown }).code : undefined
+    if (code === 'ENOENT') return { servers: [], errors: [] }
+    return { servers: [], errors: [`Unable to read MCP config ${path}: ${errorMessage(error)}`] }
+  }
+
+  let value: unknown
+  try {
+    value = JSON.parse(content)
+  } catch (error) {
+    return { servers: [], errors: [`Invalid JSON in MCP config ${path}: ${errorMessage(error)}`] }
+  }
+
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { servers: [], errors: [`Invalid MCP configuration in ${path}: expected an object`] }
+  }
+  const record = value as Record<string, unknown>
+  const hasServers = 'servers' in record
+  const hasMcpServers = 'mcpServers' in record
+  if (hasServers === hasMcpServers) {
+    return { servers: [], errors: [`Invalid MCP configuration in ${path}: expected exactly one of "servers" or "mcpServers"`] }
+  }
+  const servers = hasServers ? record.servers : record.mcpServers
   if (!servers || typeof servers !== 'object' || Array.isArray(servers)) {
-    throw new Error(`Invalid MCP servers in ${path}`)
+    return { servers: [], errors: [`Invalid MCP servers in ${path}: expected an object`] }
   }
-  const result: Record<string, McpServerConfig> = {}
+
+  const entries: McpConfigEntry[] = []
   for (const [name, entry] of Object.entries(servers)) {
-    if (!/^[a-zA-Z0-9_-]+$/.test(name) || !entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      throw new Error(`Invalid MCP server "${name}" in ${path}`)
+    if (!isValidServerName(name)) {
+      entries.push({ name, error: `Invalid ${path}: server name may only contain letters, digits, "_" and "-"` })
+      continue
     }
-    if ('type' in entry && entry.type === 'http') {
-      if (!('url' in entry) || typeof entry.url !== 'string'
-        || !/^https?:\/\//.test(entry.url) || !URL.canParse(entry.url)
-        || ('headers' in entry && !isStringMap(entry.headers))) {
-        throw new Error(`Invalid HTTP MCP server "${name}" in ${path}`)
-      }
-      result[name] = { type: 'http', url: entry.url, ...('headers' in entry ? { headers: entry.headers as Record<string, string> } : {}) }
-    } else if ((!('type' in entry) || entry.type === 'stdio')
-      && 'command' in entry && typeof entry.command === 'string' && entry.command.trim()
-      && (!('args' in entry) || (Array.isArray(entry.args) && entry.args.every((arg: unknown) => typeof arg === 'string')))
-      && (!('env' in entry) || isStringMap(entry.env))) {
-      result[name] = {
-        type: 'stdio', command: entry.command,
-        ...('args' in entry ? { args: entry.args as string[] } : {}),
-        ...('env' in entry ? { env: entry.env as Record<string, string> } : {})
-      }
-    } else {
-      throw new Error(`Invalid MCP server "${name}" in ${path}`)
+    try {
+      entries.push({ name, config: parseServerConfig(name, entry) })
+    } catch (error) {
+      entries.push({ name, error: errorMessage(error) })
     }
   }
-  return result
+  return { servers: entries, errors: [] }
 }
 
 /** 显式环境变量引用必须存在；不将凭据写入错误消息。 */
@@ -61,8 +126,14 @@ export function resolveEnvironmentReferences(value: string): string {
   })
 }
 
+/** 合并 SDK 默认环境和显式配置，并解析环境变量引用。 */
 export function resolveMcpEnvironment(env: Record<string, string> = {}): Record<string, string> {
   const resolved = getDefaultEnvironment()
   for (const [key, value] of Object.entries(env)) resolved[key] = resolveEnvironmentReferences(value)
   return resolved
+}
+
+/** 提取可读错误文本，避免调用方重复判断错误类型。 */
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }

@@ -1,16 +1,29 @@
-# MCP 实现状态与待完善事项
+# MCP 实现说明
 
-本目录负责 MCP Server 配置和连接管理（`config.ts`、`index.ts`）；`packages/tool/mcp/` 将发现的 MCP Tool 接入 Vanta 的工具接口。本文件记录当前实现的边界和后续改进方向，不表示下列功能已实现。
+本目录实现 Vanta 的 MCP 客户端侧能力；`packages/tool/mcp/` 负责把发现的远程 MCP Tool 适配为 Vanta 的 `BaseTool`。当前实现只覆盖 MCP 的 tools 能力，不是完整 MCP Host。
+
+## 文件职责
+
+- `config.ts`：读取和校验 `~/.vanta/agent/mcp.json`，解析环境变量引用。
+- `connection.ts`：管理单个 MCP Server 的传输、初始化、工具发现、调用、断线检测、重连和关闭。
+- `index.ts`：`McpManager`，负责并行启动 Server、聚合工具、维护状态快照和统一关闭。
+- `naming.ts`：生成稳定且唯一的 Vanta 工具名。
+- `types.ts`：MCP Server 状态类型。
+- `../tool/mcp/index.ts`：`McpTool`，转换 MCP 工具结果和错误。
 
 ## 当前能力
 
-- 从 `~/.vanta/agent/mcp.json` 读取 `servers` 或 `mcpServers` 配置；配置文件不存在时不启用 MCP。
-- 支持本地 stdio 和远程 Streamable HTTP（`type: "http"`）Server 的初始化、分页调用 `tools/list`，以及调用 `tools/call`。
-- 在 Agent 创建前发现工具，注册为 `mcp__<server>__<tool>`；连接失败的 Server 不阻止其他 Server 启动。
-- `/mcp` 在 TUI 显示启动时的 Server 状态和工具数量；每个 Server 也有独立的 `/mcp:<server>` 斜杠命令，可在命令列表中选择查看其工具，无须输入服务名参数。命令不会请求模型或重新探测连接。
-- 支持在 stdio 环境变量及 HTTP 请求头中使用 `${ENV_NAME}` 引用进程环境变量；HTTP 请求头也可以直接配置静态值。MCP 子进程默认只继承 SDK 的默认环境变量和配置中显式指定的变量。
-- 使用现有工具参数校验和取消机制；连接/发现请求超时为 10 秒，工具调用超时为 60 秒。
-- 仅返回文本结果（或没有文本时的 `structuredContent`）；结果最多保留约 50 KB。非文本和异步任务结果会返回不支持错误。
+### 配置
+
+- 默认配置文件为 `~/.vanta/agent/mcp.json`；文件不存在时不启用 MCP。
+- 顶层必须且只能包含 `servers` 或 `mcpServers` 之一。
+- 支持两种 Server：
+  - stdio：`command`、`args`、`env`
+  - Streamable HTTP：`type: "http"`、`url`、`headers`
+- 单个 Server 配置错误会记录为该 Server 的失败状态并触发警告，不会阻止 Vanta 启动或其他 Server 连接。
+- 配置文件缺失、JSON 解析失败或顶层结构错误会降级为警告，不抛出到应用启动流程。
+- stdio 环境变量和 HTTP 请求头支持 `${ENV_NAME}` 引用；引用的进程环境变量缺失时，该 Server 连接失败。
+- stdio 子进程默认使用 SDK 提供的默认环境变量，再叠加配置中的显式环境变量。
 
 配置示例：
 
@@ -28,7 +41,7 @@
 }
 ```
 
-HTTP 配置示例（`mcpServers` 与 `servers` 均可使用）：
+HTTP 示例：
 
 ```json
 {
@@ -36,35 +49,99 @@ HTTP 配置示例（`mcpServers` 与 `servers` 均可使用）：
     "example": {
       "type": "http",
       "url": "http://127.0.0.1:3000/mcp",
-      "headers": { "Authorization": "Bearer ${EXAMPLE_TOKEN}" }
+      "headers": {
+        "Authorization": "Bearer ${EXAMPLE_TOKEN}"
+      }
     }
   }
 }
 ```
 
-## 待完善事项
-
 ### 连接与生命周期
 
-- 增加旧版 SSE 等其他传输和 OAuth；目前 HTTP 仅支持 Streamable HTTP，并通过静态请求头或环境变量引用提供令牌。
-- 完善 TUI 连接诊断：`/mcp` 目前只展示启动时的状态快照，不反映后续断线，也不显示失败原因；启动警告和被忽略的子进程 stderr 仍不便于排查故障。
-- 增加异常断线后的状态更新或重连。当前已注册的工具仍可能被模型调用，但此时调用会失败。
-- 增加配置/工具热重载。当前只在启动时发现工具；运行中 Server 工具列表变化不会同步到 `ToolManage`、Agent 的工具定义和 system prompt。
-- 完善信号退出及异常退出时的子进程清理；当前主要依赖正常退出 TUI 时调用 `McpManager.close()`。
+- `McpManager` 在启动时并行连接所有有效 Server，状态和返回的工具顺序与配置顺序一致。
+- 初始化和工具发现超时默认为 10 秒，工具调用超时默认为 60 秒；可通过 `McpManagerOptions` 覆盖。
+- `tools/list` 支持分页、重复游标检测和重复远程工具名检测。
+- 无法通过现有 TypeBox 校验器编译的输入 Schema 会导致该工具被跳过并输出警告。
+- Server 状态包括 `starting`、`connected`、`reconnecting`、`failed`、`closed`，失败时保留不含配置凭据的错误说明。
+- 支持连接后的 `onclose` / `onerror` 检测；连接断开后状态更新为 `failed`。
+- 下一次工具调用发现连接不可用时会尝试重新连接；已经发出但结果不明确的调用不会自动重试，避免重复执行副作用。
+- `start()` 支持并发调用复用同一次启动，重复调用会先关闭旧连接再重新建立。
+- `close()` 幂等，会关闭活跃和启动中的 Client，并阻止后续调用和重连。
 
-### 工具与协议兼容性
+### 工具映射与命名
 
-- 支持 MCP resources、prompts 和通知；当前只处理 tools。
-- 处理图片、音频、资源链接等非文本内容以及 MCP 异步任务结果；当前会显式报错，不能将这些内容交给模型。
-- 改进工具名称映射：目前将不支持的字符替换为 `_`，名称超过 64 字符或映射后冲突的工具会被跳过；需要稳定且可追溯的冲突策略。
-- 完善 JSON Schema 兼容性：无法由现有 TypeBox 校验器编译的 MCP 工具会被跳过，并输出警告。
-- 完善大结果处理策略；目前截断后无法按页或按资源重新获取被截掉的内容。
+- 工具注册名格式为 `mcp__<server>__<tool>`。
+- Server 名和工具名中不支持的字符替换为 `_`。
+- 名称超过 64 字符、映射后冲突，或存在 `__` 边界歧义时，截断并追加来源的 SHA-256 短哈希后缀。
+- 名称在重连和重新启动后保持稳定。
 
-### 配置与安全
+### 工具调用与结果
 
-- 增加用户可控的工具启用/禁用及执行前确认。当前未实现 MCP 工具权限控制，启用的 Server 工具可由 Agent 直接调用。
-- 完善配置校验与凭据管理，例如连接参数、环境变量引用和敏感错误信息的处理；不要在配置或日志中暴露令牌。
+- 使用 Vanta 现有 `ToolManage` 完成参数解析、Schema 校验、并发控制和取消信号传递。
+- 支持文本内容。
+- 支持 PNG、JPEG、GIF、WebP 图片内容，单张图片复用统一大小上限。
+- 支持资源链接，以及文本形式的 embedded resource。
+- 没有文本内容时回退到 `structuredContent` 的 JSON 序列化结果。
+- MCP 返回 `isError: true` 时转换为失败的 Vanta 工具结果。
+- 不支持的音频、二进制资源、未知内容类型和不支持的图片 MIME 会明确返回错误。
+- 文本结果超过约 50 KB 时截断，并提示结果已截断；UTF-8 截断不会切断多字节字符。
+
+### TUI 集成
+
+- `/mcp` 显示 Server 状态和工具数量。
+- 每个 Server 提供独立命令 `/mcp:<server>` 查看其工具列表。
+- 当前 TUI 命令只读取启动时的状态快照，不请求模型，也不主动重新探测连接。
+
+## 当前未实现
+
+### MCP 协议能力
+
+- 未实现 resources、resource templates 和资源订阅。
+- 未实现 prompts。
+- 未实现 logging、completion、ping 和 MCP 异步任务。
+- 未实现 Server 发起的 Roots、Sampling 和 Elicitation 请求。
+- 未实现 Client 能力协商中的可选能力，只使用 SDK 默认客户端能力。
+- 未处理运行中的 `tools/list_changed` 等通知。
+
+### 传输与认证
+
+- HTTP 仅支持 Streamable HTTP，不支持旧版 SSE。
+- 未实现 OAuth、动态客户端注册、令牌刷新和交互式登录。
+- 未提供代理、TLS 自定义、限流和自定义重试策略配置。
+- stdio 子进程的 stderr 当前被忽略，失败时无法查看子进程诊断输出。
+- 未处理进程信号退出和异常退出时的完整子进程清理；主要依赖正常关闭时调用 `McpManager.close()`。
+
+### Host 编排与安全
+
+- 未实现按 Server 或工具启用的权限控制、禁用列表和调用前确认。
+- 未实现调用审计、操作日志和行为配额。
+- 未实现配置热重载和工具列表热更新。
+- 重连时会重新发现工具并更新连接内部记录，但不会同步新增或删除的工具到 `ToolManage`、Agent 工具定义和 System Prompt。
+- 未实现大结果分页或资源化，超出限制的内容只保留截断结果。
+- 未实现 `outputSchema` 校验和 Tool annotations 的策略处理。
+- 未实现更完整的诊断 UI；`/mcp` 仍不显示后续断线变化、失败原因和 stderr。
+
+## 使用接口
+
+```ts
+const manager = new McpManager()
+const tools = await manager.start(message => console.warn(message))
+const statuses = manager.getStatus()
+await manager.close()
+```
+
+构造函数也接受配置文件路径或 `McpManagerOptions`：
+
+```ts
+const manager = new McpManager({
+  configPath: '/path/to/mcp.json',
+  startupTimeoutMs: 10_000,
+  requestTimeoutMs: 60_000
+})
+```
 
 ## 验证
 
-`tests/mcp-http.test.ts` 覆盖 Streamable HTTP 配置、请求头注入、工具发现与调用；`tests/mcp-command.test.ts` 覆盖状态命令。旧版 SSE、断线重连、热重载、复杂 Schema 和非文本内容仍需补测试。
+- 代码变更需要运行 `pnpm run typecheck` 和 `pnpm run build`。
+- 当前仓库没有 MCP 自动化测试文件；异常配置隔离、命名冲突、文本/图片/结构化结果、失败状态和断线重连目前通过临时 stdio 集成脚本验证。
