@@ -8,6 +8,7 @@ import {
   type StopReason,
   type ToolCall,
   type UserMessage,
+  getToolCalls,
   ProtocolError
 } from './protocol'
 import { compactionMessages, type CompactionResult } from './compaction'
@@ -325,13 +326,13 @@ class VantaAgent {
             const persistedAssistant = await this.persistMessage(assistantMessage)
             if (persistedAssistant) assistantMessage.entryId = persistedAssistant.id
 
-            for (const toolCall of event.message.toolCalls) {
+            for (const toolCall of getToolCalls(event.message)) {
               toolCalls.push(toolCall)
               this.listeners.forEach(listener => listener.onToolCall(toolCall))
             }
 
             if (toolCalls.length > 0) {
-              const results = event.message.canExecuteToolCalls && stopReason === 'tool_use'
+              const results = stopReason === 'tool_use'
                 ? await this.toolManage.executeAll(toolCalls, { signal }, name => {
                   const toolEvent: ToolStartEvent = {
                     name,
@@ -427,6 +428,7 @@ export {
   CancellationError,
   ModelError,
   ProtocolError,
+  getToolCalls,
   normalizeModelError
 } from './protocol'
 

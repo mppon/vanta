@@ -9,8 +9,6 @@ export type StopReason =
   | 'stop_sequence'
   | 'content_filter'
   | 'incomplete'
-  | 'cancelled'
-  | 'error'
   | 'unknown'
 
 /** Provider 返回的 token 使用量。 */
@@ -116,10 +114,8 @@ export interface AssistantMessage {
   role: 'assistant'
   content: ContentBlock[]
   entryId?: string
-  toolCalls: ToolCall[]
   stopReason: StopReason
   rawStopReason?: string
-  canExecuteToolCalls: boolean
   usage: Usage
   providerData?: ProviderMessageData
 }
@@ -129,6 +125,17 @@ export type ConversationMessage =
   | SystemMessage
   | AssistantMessage
   | ToolMessage
+
+/** 从 assistant 内容块中提取工具调用，content 是工具调用的唯一真源。 */
+export function getToolCalls(message: AssistantMessage): ToolCall[] {
+  return message.content
+    .filter((block): block is ToolCallContentBlock => block.type === 'tool_call')
+    .map(block => ({
+      id: block.id,
+      name: block.name,
+      arguments: block.arguments
+    }))
+}
 
 export interface ModelStartEvent {
   type: 'start'

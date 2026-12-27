@@ -236,21 +236,12 @@ class AnthropicClient implements ModelClient {
   }
 
   private formatMessageStop(message: Anthropic.Message): ModelEvent {
-    const toolCalls = message.content
-      .filter((block): block is Anthropic.Messages.ToolUseBlock => block.type === 'tool_use')
-      .map(block => ({
-        id: block.id,
-        name: block.name,
-        arguments: block.input
-      }))
     const stopReason = this.getStopReason(message.stop_reason)
     const assistantMessage: AssistantMessage = {
       role: 'assistant',
       content: this.getContentBlocks(message.content),
-      toolCalls,
       stopReason: stopReason.reason,
       rawStopReason: stopReason.raw,
-      canExecuteToolCalls: stopReason.reason === 'tool_use',
       usage: this.getUsage(message),
       providerData: {
         protocol: PROTOCOL,

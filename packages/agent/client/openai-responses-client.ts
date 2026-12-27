@@ -225,16 +225,6 @@ class OpenAIResponsesClient implements ModelClient {
     }))
   }
 
-  private getToolCalls(output: ResponseOutputItem[]): AssistantMessage['toolCalls'] {
-    return output
-      .filter(item => item.type === 'function_call')
-      .map(item => ({
-        id: item.call_id,
-        name: item.name,
-        arguments: parseToolArguments(item.arguments)
-      }))
-  }
-
   private getContentBlocks(output: ResponseOutputItem[]): ContentBlock[] {
     const blocks: ContentBlock[] = []
     for (const item of output) {
@@ -299,7 +289,13 @@ class OpenAIResponsesClient implements ModelClient {
       return { reason: 'incomplete', raw: raw ?? 'incomplete' }
     }
     if (response.status === 'completed') {
-      return { reason: hasToolCalls ? 'tool_use' : 'end_turn', raw: response.status }
+      if (!hasToolCalls) return { reason: 'end_turn', raw: response.status }
+      /** 只有响应完成且所有 function_call 条目都完成时才允许执行工具。 */
+      const canExecute = response.output.every(item => item.type !== 'function_call'
+        || item.status === undefined
+        || item.status === 'completed')
+      if (!canExecute) return { reason: 'incomplete', raw: 'function_call_incomplete' }
+      return { reason: 'tool_use', raw: response.status }
     }
     return { reason: 'unknown', raw: response.status ?? 'pending' }
   }
@@ -317,18 +313,16 @@ class OpenAIResponsesClient implements ModelClient {
   }
 
   private formatMessageStop(response: Response): ModelEvent {
-    const toolCalls = this.getToolCalls(response.output)
-    const stopReason = this.getStopReason(response, toolCalls.length > 0)
+    const content = this.getContentBlocks(response.output)
+    const stopReason = this.getStopReason(
+      response,
+      content.some(block => block.type === 'tool_call')
+    )
     const message: AssistantMessage = {
       role: 'assistant',
-      content: this.getContentBlocks(response.output),
-      toolCalls,
+      content,
       stopReason: stopReason.reason,
       rawStopReason: stopReason.raw,
-      canExecuteToolCalls: response.status === 'completed'
-        && response.output.every(item => item.type !== 'function_call'
-          || item.status === undefined
-          || item.status === 'completed'),
       usage: this.getUsage(response),
       providerData: {
         protocol: PROTOCOL,
