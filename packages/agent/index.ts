@@ -30,8 +30,8 @@ export interface AgentSessionPersistence {
   id: string
   /** 追加一条消息到当前 session 并返回 entry id。 */
   appendMessage(message: ConversationMessage): Promise<SessionMessageEntry>
-  /** 追加压缩记录并保存第一条保留消息的 entry id。 */
-  appendCompaction(message: ConversationMessage, firstKeptEntryId: string): Promise<SessionCompactionEntry>
+  /** 追加压缩记录并保存摘要和第一条保留消息的 entry id。 */
+  appendCompaction(summary: string, firstKeptEntryId: string): Promise<SessionCompactionEntry>
 }
 
 type ToolStartEvent = {
@@ -68,6 +68,8 @@ class VantaAgent {
   private state: AgentState
   private controller?: AbortController
   private session?: AgentSessionPersistence
+  /** 当前上下文使用的压缩摘要，存在时消息下标 1 为 checkpoint 消息。 */
+  private compactionSummary?: string
   /** 运行中排队的 steering 消息，在下一个模型请求前注入，只存在于内存中。 */
   private steeringQueue: UserMessage[] = []
   /** 运行中排队的 follow-up 消息，在当前轮结束后发送，只存在于内存中。 */
@@ -226,7 +228,12 @@ class VantaAgent {
       name: 'context_compaction',
       displayName: 'Compacting'
     }))
-    const compacted = await compactionMessages(this.messages, this.client, signal)
+    const compacted = await compactionMessages(
+      this.messages,
+      this.client,
+      signal,
+      this.compactionSummary
+    )
     if (!compacted) return
     await this.persistConversation(compacted)
   }
@@ -237,7 +244,12 @@ class VantaAgent {
     const controller = new AbortController()
     this.controller = controller
     try {
-      const compacted = await compactionMessages(this.messages, this.client, controller.signal)
+      const compacted = await compactionMessages(
+        this.messages,
+        this.client,
+        controller.signal,
+        this.compactionSummary
+      )
       if (controller.signal.aborted) return false
       if (!compacted) return false
       await this.persistConversation(compacted)
@@ -258,13 +270,18 @@ class VantaAgent {
     this.contextSize = client.contextWindow
   }
 
-  /** 切换当前会话；只保留当前 system prompt，历史消息由调用方提供。 */
-  public switchSession(session: AgentSessionPersistence, entries: ConversationMessage[] = []) {
+  /** 切换当前会话；只保留当前 system prompt，历史消息和压缩摘要由调用方提供。 */
+  public switchSession(
+    session: AgentSessionPersistence,
+    entries: ConversationMessage[] = [],
+    compactionSummary?: string
+  ) {
     if (this.state.isRunning) {
       throw new Error('Cannot switch session while the agent is running.')
     }
 
     this.session = session
+    this.compactionSummary = compactionSummary
     this.messages = [
       { role: 'system', content: this.getSystemPrompt() },
       ...entries
@@ -392,14 +409,14 @@ class VantaAgent {
     return await this.session?.appendMessage(message)
   }
 
-  /** 保存压缩记录并把生成的 entry id 绑定到当前上下文。 */
+  /** 保存压缩记录并把生成的 entry id 和摘要绑定到当前上下文。 */
   private async persistConversation(compacted: CompactionResult): Promise<void> {
     const firstKeptEntryId = this.messages[compacted.firstKeptIndex]?.entryId
     if (this.session && !firstKeptEntryId) {
       throw new Error('Cannot persist compaction without first kept entry id.')
     }
     const persisted = await this.session?.appendCompaction(
-      compacted.summaryMessage,
+      compacted.summary,
       firstKeptEntryId!
     )
     this.messages = compacted.messages.map(message => (
@@ -407,6 +424,7 @@ class VantaAgent {
         ? { ...message, entryId: persisted.id }
         : message
     ))
+    this.compactionSummary = compacted.summary
   }
 
   /** 从当前消息列表中读取系统提示。 */

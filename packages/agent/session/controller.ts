@@ -12,13 +12,17 @@ import type {
 
 interface SessionAgent {
   getModelSettings(): { id: string }
-  switchSession(session: SessionAgentPersistence, messages?: ConversationMessage[]): void
+  switchSession(
+    session: SessionAgentPersistence,
+    messages?: ConversationMessage[],
+    compactionSummary?: string
+  ): void
 }
 
 interface SessionAgentPersistence {
   id: string
   appendMessage(message: ConversationMessage): Promise<SessionMessageEntry>
-  appendCompaction(message: ConversationMessage, firstKeptEntryId: string): Promise<SessionCompactionEntry>
+  appendCompaction(summary: string, firstKeptEntryId: string): Promise<SessionCompactionEntry>
 }
 
 /** 协调 SessionManager 与 Agent，负责当前 session 的切换和分支操作。 */
@@ -80,18 +84,18 @@ export class SessionController {
     return await this.create()
   }
 
-  /** 将 session 绑定到 Agent，并切换消息和对应 entry id。 */
+  /** 将 session 绑定到 Agent，并切换消息、entry id 和最近压缩摘要。 */
   private activate(session: Session): void {
     this.currentSession = session
     this.agent.switchSession({
       id: session.metadata.id,
       appendMessage: message => this.manager.appendMessage(session.metadata.id, message),
-      appendCompaction: (message, firstKeptEntryId) => this.manager.appendCompaction(
+      appendCompaction: (summary, firstKeptEntryId) => this.manager.appendCompaction(
         session.metadata.id,
-        message,
+        summary,
         firstKeptEntryId
       )
-    }, session.contextMessages)
+    }, session.contextMessages, session.compactionSummary)
   }
 }
 

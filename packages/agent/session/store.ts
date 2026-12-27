@@ -2,6 +2,7 @@
 import { appendFile, mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import type { ConversationMessage } from '../protocol'
+import { buildCompactionMessage } from '../compaction'
 import {
   assertSessionId,
   getDefaultSessionDirectory,
@@ -38,7 +39,6 @@ interface CompactionRecord {
   timestamp: number
   summary: string
   firstKeptEntryId: string
-  message: ConversationMessage
 }
 
 type SessionRecord = MessageRecord | StatusRecord | CompactionRecord
@@ -94,23 +94,21 @@ export class SessionStore {
     })
   }
 
-  /** 追加压缩记录并保存摘要的第一条保留消息 id。 */
+  /** 追加压缩记录并保存摘要和第一条保留消息 id。 */
   public async appendCompaction(
     id: string,
-    message: ConversationMessage,
+    summary: string,
     firstKeptEntryId: string
   ): Promise<SessionCompactionEntry> {
     return await this.enqueue(id, async () => {
       const entryId = randomUUID()
-      const summary = message.role === 'user' ? message.summary ?? message.content : ''
       const record: CompactionRecord = {
         version: SESSION_FORMAT_VERSION,
         type: 'compaction',
         id: entryId,
         timestamp: Date.now(),
         summary,
-        firstKeptEntryId,
-        message
+        firstKeptEntryId
       }
       await this.appendRecord(id, record)
       return this.toCompactionEntry(record)
@@ -130,10 +128,11 @@ export class SessionStore {
     })
   }
 
-  /** 读取完整 transcript 消息和当前模型上下文。 */
+  /** 读取完整 transcript 消息、当前模型上下文和最近压缩摘要。 */
   public async readSnapshot(id: string): Promise<{
     messages: ConversationMessage[]
     contextMessages: ConversationMessage[]
+    compactionSummary?: string
   }> {
     return await this.enqueue(id, async () => {
       const records = await this.readRecords(id)
@@ -209,7 +208,6 @@ export class SessionStore {
         && typeof (record as Partial<CompactionRecord>).id === 'string'
         && typeof (record as Partial<CompactionRecord>).summary === 'string'
         && typeof (record as Partial<CompactionRecord>).firstKeptEntryId === 'string'
-        && isConversationMessage((record as Partial<CompactionRecord>).message)
       ) {
         records.push(record as CompactionRecord)
       } else {
@@ -219,9 +217,10 @@ export class SessionStore {
     return records
   }
 
-  /** 从最新 compaction entry 和保留边界重建模型上下文。 */
+  /** 从最新 compaction entry 和保留边界重建模型上下文，并返回摘要供后续压缩使用。 */
   private buildContextEntries(records: SessionRecord[]): {
     contextMessages: ConversationMessage[]
+    compactionSummary?: string
   } {
     const entries = records.filter(
       (record): record is MessageRecord | CompactionRecord => record.type === 'message' || record.type === 'compaction'
@@ -243,14 +242,18 @@ export class SessionStore {
       throw new Error(`Compaction boundary not found: ${compaction.firstKeptEntryId}`)
     }
 
-    const contextMessages: ConversationMessage[] = [this.toContextMessage(compaction)]
+    const compactionMessage: ConversationMessage = {
+      ...buildCompactionMessage(compaction.summary),
+      entryId: compaction.id
+    }
+    const contextMessages: ConversationMessage[] = [compactionMessage]
     for (const entry of entries.slice(firstKeptIndex, compactionIndex)) {
       if (entry.type === 'message') contextMessages.push(this.toContextMessage(entry))
     }
     for (const entry of entries.slice(compactionIndex + 1)) {
       if (entry.type === 'message') contextMessages.push(this.toContextMessage(entry))
     }
-    return { contextMessages }
+    return { contextMessages, compactionSummary: compaction.summary }
   }
 
   /** 将消息记录转换成上下文 entry。 */
@@ -262,8 +265,8 @@ export class SessionStore {
     }
   }
 
-  /** 将 transcript 记录转换成带 entry id 的内部上下文消息。 */
-  private toContextMessage(record: MessageRecord | CompactionRecord): ConversationMessage {
+  /** 将 transcript 消息记录转换成带 entry id 的内部上下文消息。 */
+  private toContextMessage(record: MessageRecord): ConversationMessage {
     return {
       ...record.message,
       entryId: record.id
@@ -276,8 +279,7 @@ export class SessionStore {
       type: 'compaction',
       id: record.id,
       summary: record.summary,
-      firstKeptEntryId: record.firstKeptEntryId,
-      message: record.message
+      firstKeptEntryId: record.firstKeptEntryId
     }
   }
 

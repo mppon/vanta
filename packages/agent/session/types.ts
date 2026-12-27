@@ -27,13 +27,13 @@ export interface SessionCompactionEntry {
   id: string
   summary: string
   firstKeptEntryId: string
-  message: ConversationMessage
 }
 
 export interface Session {
   metadata: SessionSummary
   messages: ConversationMessage[]
   contextMessages: ConversationMessage[]
+  compactionSummary?: string
 }
 
 export interface NewSessionOptions {

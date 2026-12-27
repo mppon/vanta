@@ -85,15 +85,15 @@ export class SessionManager {
     return entry
   }
 
-  /** 追加压缩记录并保存第一条保留消息的 entry id。 */
+  /** 追加压缩记录并更新 session 摘要预览。 */
   public async appendCompaction(
     id: string,
-    message: ConversationMessage,
+    summary: string,
     firstKeptEntryId: string
   ): Promise<SessionCompactionEntry> {
     await this.resumeMetadata(id)
-    const entry = await this.store.appendCompaction(id, message, firstKeptEntryId)
-    const preview = messagePreview(message)
+    const entry = await this.store.appendCompaction(id, summary, firstKeptEntryId)
+    const preview = messagePreview({ role: 'user', content: summary })
     await this.catalog.update(id, {
       ...(preview ? { preview } : {}),
       status: 'active'
@@ -129,7 +129,10 @@ export class SessionManager {
       return {
         metadata,
         messages: [...source.messages],
-        contextMessages: source.contextMessages.map(message => ({ ...message }))
+        contextMessages: source.contextMessages.map(message => ({ ...message })),
+        ...(source.compactionSummary !== undefined
+          ? { compactionSummary: source.compactionSummary }
+          : {})
       }
     } catch (error) {
       await this.remove(fork.metadata.id).catch(() => {})

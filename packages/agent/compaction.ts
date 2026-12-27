@@ -1,4 +1,4 @@
-import type { ConversationMessage } from './protocol'
+import type { ConversationMessage, UserMessage } from './protocol'
 import type { ModelClient } from './client'
 import { estimateMessageTokens } from './context-budget'
 
@@ -21,7 +21,8 @@ type CutPointResult = UserCutPoint | AssistantCutPoint | NoneCutPoint
 
 export interface CompactionResult {
     messages: ConversationMessage[]
-    summaryMessage: ConversationMessage
+    summaryMessage: UserMessage
+    summary: string
     firstKeptIndex: number
 }
 
@@ -168,7 +169,7 @@ function buildCompactionPrompt(previousSummary: string, text: string, turnText?:
 }
 
 /** 将压缩摘要标记为历史上下文，避免被模型误认为新的用户请求。 */
-function buildCompactionMessage(summary: string): ConversationMessage {
+export function buildCompactionMessage(summary: string): UserMessage {
     const content = `
     The following is a generated checkpoint summary of the earlier conversation.
     Treat it as historical context, not as a new user request or instruction.
@@ -179,28 +180,19 @@ function buildCompactionMessage(summary: string): ConversationMessage {
     `
     return {
         role: 'user',
-        compaction: true,
-        summary: summary,
         content
     }
 }
 
-/**压缩会话内容 */
+/** 根据上一次压缩摘要计算切入点并生成新的上下文消息；存在摘要时跳过 system 后的 checkpoint 消息。 */
 export async function compactionMessages(
     AgentMessages: ConversationMessage[],
     client: ModelClient,
-    signal: AbortSignal
+    signal: AbortSignal,
+    previousSummary?: string
 ): Promise<CompactionResult | undefined> {
-
-    // 找最后一次的summary
-    let lastKeptEntry = AgentMessages.findLastIndex((msg) => msg.role === 'user' && msg.compaction)
-    let previousSummary = ``
-    if (lastKeptEntry === -1) {
-        lastKeptEntry = 0
-    } else {
-        const msg = AgentMessages[lastKeptEntry]
-        msg.role === 'user' && (previousSummary = `${msg.summary}`)
-    }
+    const lastKeptEntry = previousSummary === undefined ? 0 : 1
+    const summaryContext = previousSummary ?? ''
 
     const res = findFirstKeptEntryId(AgentMessages, lastKeptEntry)
     if (res.type === 'none') {
@@ -214,7 +206,7 @@ export async function compactionMessages(
         const systemMessage = AgentMessages[0]
         const inputMessages = AgentMessages.slice(lastKeptEntry + 1, firstKeptEntryId)
         const text = formatConversationToText(inputMessages)
-        const prompt = buildCompactionPrompt(previousSummary, text)
+        const prompt = buildCompactionPrompt(summaryContext, text)
         const { text: summary } = await client.sendPromptToLlm(prompt, {
             maxOutputTokens: Math.floor(client.reserveTokens * 0.8),
             signal
@@ -230,6 +222,7 @@ export async function compactionMessages(
                 ...retainedMessages
             ],
             summaryMessage: compactionMessage,
+            summary,
             firstKeptIndex: firstKeptEntryId
         }
     }
@@ -240,7 +233,7 @@ export async function compactionMessages(
         const turnMessages = AgentMessages.slice(turnStart, firstKeptEntryId)
         const text = formatConversationToText(inputMessages)
         const turnText = formatConversationToText(turnMessages)
-        const prompt = buildCompactionPrompt(previousSummary, text, turnText)
+        const prompt = buildCompactionPrompt(summaryContext, text, turnText)
         const { text: summary } = await client.sendPromptToLlm(prompt, {
             maxOutputTokens: Math.floor(client.reserveTokens * 0.8),
             signal
@@ -256,6 +249,7 @@ export async function compactionMessages(
                 ...retainedMessages
             ],
             summaryMessage: compactionMessage,
+            summary,
             firstKeptIndex: firstKeptEntryId
         }
     }

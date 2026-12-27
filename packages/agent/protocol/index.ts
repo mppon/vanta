@@ -94,8 +94,6 @@ export interface UserMessage {
   content: string
   images?: ImageContentBlock[]
   entryId?: string
-  compaction?: boolean
-  summary?: string
 }
 
 export interface SystemMessage {
