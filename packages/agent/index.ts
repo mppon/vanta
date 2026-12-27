@@ -41,13 +41,19 @@ type ToolStartEvent = {
 /** 工具调用事件直接复用统一协议中的 ToolCall。 */
 type ToolCallEvent = ToolCall
 
+/** 当前运行中队列的快照，steering 与 follow-up 分开返回。 */
+interface QueuedMessages {
+  steering: readonly UserMessage[]
+  followUp: readonly UserMessage[]
+}
+
 interface AgentListener {
   onStart: () => void
   onTexting: (content: string, blockId: string | number) => void
   onThinking: (content: string, blockId: string | number) => void
   onToolCall: (event: ToolCallEvent) => void
   onToolStart: (event: ToolStartEvent) => void
-  onQueueChanged?: (queued: readonly UserMessage[]) => void
+  onQueueChanged?: (queued: QueuedMessages) => void
   onUserMessageDequeued?: (message: UserMessage) => void
 }
 
@@ -61,7 +67,9 @@ class VantaAgent {
   private state: AgentState
   private controller?: AbortController
   private session?: AgentSessionPersistence
-  /** 运行中排队的 follow-up 消息，只存在于内存中，被消费时才写入上下文和 session。 */
+  /** 运行中排队的 steering 消息，在下一个模型请求前注入，只存在于内存中。 */
+  private steeringQueue: UserMessage[] = []
+  /** 运行中排队的 follow-up 消息，在当前轮结束后发送，只存在于内存中。 */
   private followUpQueue: UserMessage[] = []
 
   /** 初始化模型客户端、工具管理器、系统提示和可选会话持久化。 */
@@ -113,45 +121,83 @@ class VantaAgent {
     return this.state.isRunning
   }
 
-  /** 运行中把一条用户消息放入 follow-up 队列，等当前轮结束后再发送。 */
+  /** 运行中排队一条 steering 消息，在下一个模型请求前注入。 */
+  public steer(message: UserMessage): void {
+    this.enqueue(this.steeringQueue, message)
+  }
+
+  /** 运行中排队一条 follow-up 消息，等当前轮结束后再发送。 */
   public followUp(message: UserMessage): void {
+    this.enqueue(this.followUpQueue, message)
+  }
+
+  /** 校验运行状态后把消息复制进指定队列，并通知界面刷新。 */
+  private enqueue(queue: UserMessage[], message: UserMessage): void {
     if (!this.state.isRunning) {
       throw new Error('Agent is not running.')
     }
-    this.followUpQueue.push({ ...message })
+    queue.push({ ...message })
     this.notifyQueueChanged()
   }
 
-  /** 返回当前排队消息的只读快照，供界面展示。 */
-  public getFollowUpQueue(): readonly UserMessage[] {
-    return [...this.followUpQueue]
+  /** 返回当前两条队列的只读快照，供界面分组展示。 */
+  public getQueuedMessages(): QueuedMessages {
+    return {
+      steering: this.steeringQueue.map(message => ({ ...message })),
+      followUp: this.followUpQueue.map(message => ({ ...message }))
+    }
   }
 
-  /** 清空 follow-up 队列并返回被移除的消息。 */
-  public clearFollowUps(): UserMessage[] {
-    const queued = this.followUpQueue
+  /** 清空两条队列并返回被移除的消息，steering 在前、follow-up 在后。 */
+  public clearQueuedMessages(): UserMessage[] {
+    const snapshot = this.getQueuedMessages()
+    const queued = [...snapshot.steering, ...snapshot.followUp]
+    this.steeringQueue = []
     this.followUpQueue = []
     if (queued.length > 0) this.notifyQueueChanged()
     return queued
   }
 
-  /** 把当前队列快照通知给监听者。 */
+  /** 把两条队列的快照通知给监听者。 */
   private notifyQueueChanged(): void {
-    const queued = this.getFollowUpQueue()
+    const queued = this.getQueuedMessages()
     this.listeners.forEach(listener => listener.onQueueChanged?.(queued))
   }
 
-  /** 取出队首消息并作为普通用户消息写入上下文和 session。 */
+  /** 取走并清空 steering 队列，返回按入队顺序排列的消息。 */
+  private takeSteeringQueue(): UserMessage[] {
+    const queued = this.steeringQueue
+    this.steeringQueue = []
+    if (queued.length > 0) this.notifyQueueChanged()
+    return queued
+  }
+
+  /** 取出全部 steering 消息，作为普通用户消息写入上下文和 session。 */
+  private async drainSteering(): Promise<boolean> {
+    const steering = this.takeSteeringQueue()
+    if (steering.length === 0) return false
+    for (const message of steering) {
+      await this.deliverQueuedMessage(message)
+    }
+    return true
+  }
+
+  /** 取出队首 follow-up 消息并作为普通用户消息写入上下文和 session。 */
   private async dequeueFollowUp(): Promise<boolean> {
-    const queued = this.followUpQueue.shift()
-    if (!queued) return false
-    const userMessage: UserMessage = { ...queued }
+    const message = this.followUpQueue.shift()
+    if (!message) return false
+    this.notifyQueueChanged()
+    await this.deliverQueuedMessage(message)
+    return true
+  }
+
+  /** 把一条已出队消息写入上下文与 session 并通知界面。 */
+  private async deliverQueuedMessage(message: UserMessage): Promise<void> {
+    const userMessage: UserMessage = { ...message }
     this.messages.push(userMessage)
     const persisted = await this.persistMessage(userMessage)
     if (persisted) userMessage.entryId = persisted.id
-    this.notifyQueueChanged()
     this.listeners.forEach(listener => listener.onUserMessageDequeued?.(userMessage))
-    return true
   }
 
   public abort() {
@@ -245,6 +291,8 @@ class VantaAgent {
       if (persistedUser) userMessage.entryId = persistedUser.id
 
       while (true) {
+        // 每次请求模型前先注入全部 steering 消息，让纠偏参与本轮压缩与请求。
+        await this.drainSteering()
         await this.compactContextIfNeeded(signal)
 
         const toolCalls: ToolCall[] = []
@@ -324,7 +372,8 @@ class VantaAgent {
         }
 
         if (toolCalls.length === 0) {
-          // 本轮没有工具调用时先尝试消费 follow-up 队列，有排队消息则继续下一轮。
+          // 轮末优先处理 steering，其次才取 follow-up，都没有才结束。
+          if (this.steeringQueue.length > 0) continue
           if (!await this.dequeueFollowUp()) break
           continue
         }
@@ -333,7 +382,7 @@ class VantaAgent {
       this.controller = undefined
       this.state.finish()
       // 任何结束路径都清空队列，避免未发送的消息带到下一次运行。
-      this.clearFollowUps()
+      this.clearQueuedMessages()
     }
   }
 
@@ -368,6 +417,7 @@ class VantaAgent {
 
 export {
   VantaAgent,
+  type QueuedMessages,
   type ToolCallEvent,
   type ToolStartEvent
 }

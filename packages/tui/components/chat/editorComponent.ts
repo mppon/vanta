@@ -14,6 +14,7 @@ class EditorComponent extends Container {
   private readonly tui: TUI
   private editor: Editor
   private readonly onSubmit: (text: string) => void
+  private readonly onSubmitFollowUp: (text: string) => void
   private readonly onEscape: () => void
   private readonly onDequeue: () => void
   private readonly onToggleThinking: () => void
@@ -30,6 +31,7 @@ class EditorComponent extends Container {
   constructor(
     tui: TUI,
     onSubmit: (text: string) => void,
+    onSubmitFollowUp: (text: string) => void,
     onEscape: () => void,
     onDequeue: () => void,
     onToggleThinking: () => void,
@@ -40,6 +42,7 @@ class EditorComponent extends Container {
     super()
     this.tui = tui
     this.onSubmit = onSubmit
+    this.onSubmitFollowUp = onSubmitFollowUp
     this.onEscape = onEscape
     this.onDequeue = onDequeue
     this.onToggleThinking = onToggleThinking
@@ -60,7 +63,7 @@ class EditorComponent extends Container {
       new CombinedAutocompleteProvider(commands, process.cwd())
     )
     this.editor.onSubmit = (text) => {
-      onSubmit(text)
+      this.onSubmit(text)
       this.editor.setText('')
     }
     this.addChild(this.editor)
@@ -80,9 +83,9 @@ class EditorComponent extends Container {
       void this.pasteClipboard()
       return
     }
-    /** alt+enter 复用 Enter 的提交路径，空闲时普通提交、运行中入队。 */
+    /** alt+enter 是 follow-up 提交，空闲时等同于 Enter，运行中进入 follow-up 队列。 */
     if (matchesBinding(data, 'vanta.message.followUp') && !this.editor.isShowingAutocomplete()) {
-      this.submitEditorText()
+      this.submitEditorText(this.onSubmitFollowUp)
       return
     }
     if (matchesBinding(data, 'vanta.message.dequeue')) {
@@ -122,14 +125,14 @@ class EditorComponent extends Container {
     this.editor.disableSubmit = disabled;
   }
 
-  /** 取当前文本并按统一提交路径发送，供 alt+enter 复用 Enter 行为。 */
-  private submitEditorText(): void {
+  /** 取当前文本并按指定回调提交，供 alt+enter 与 Enter 区分提交目标。 */
+  private submitEditorText(callback: (text: string) => void): void {
     /** 提交被禁用时保持编辑器内容，与 Enter 分支保持一致。 */
     if (this.editor.disableSubmit) return
     const text = (this.editor.getExpandedText() ?? this.editor.getText()).trim()
     if (!text) return
     this.editor.setText('')
-    this.onSubmit(text)
+    callback(text)
   }
 }
 

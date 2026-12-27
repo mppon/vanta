@@ -7,7 +7,7 @@ import {
   VStack,
   CancellableLoader
 } from "@earendil-works/pi-tui";
-import type { ConversationMessage, ImageContentBlock, ToolCallEvent, ToolStartEvent, UserMessage, VantaAgent } from "../agent";
+import type { ConversationMessage, ImageContentBlock, QueuedMessages, ToolCallEvent, ToolStartEvent, UserMessage, VantaAgent } from "../agent";
 import { createModelClient, type ClientProfile } from '../agent/client'
 import { MessagesBoard } from './components/chat/MessagesBoard'
 import { PendingQueue } from './components/pendingQueue'
@@ -23,7 +23,8 @@ import { createModelCommand } from './commands/model'
 import { createSessionCommands } from './commands/session'
 import { createMcpCommands } from './commands/mcp'
 import type { McpManager } from '../mcp'
-import { createSkillCommands } from './commands/skill'
+import { createSkillCompletions } from './commands/skill'
+import { parseSubmission, type InlineSubmission } from './commands/parse'
 import type { SkillRegistry } from '../skill'
 import { expandSkillInvocation, formatSkillInvocation } from '../skill/invocation'
 import type { Session } from '../agent/session'
@@ -49,6 +50,9 @@ interface PendingImage {
   marker: string
   image: ImageContentBlock
 }
+
+/** 运行中提交目标：steer 进入 steering 队列，followUp 进入 follow-up 队列。 */
+type QueueTarget = 'steer' | 'followUp'
 
 class VantaUI {
   private tui: TuiAltScreen
@@ -121,10 +125,6 @@ class VantaUI {
           this.tui.requestRender()
         }
       }),
-      ...createSkillCommands(skills.list(), (name, task) => {
-        if (this.agent.isRunning) return this.queueSkillFollowUp(name, task)
-        return this.submitTask(task, name)
-      }),
       ...createMcpCommands({
         manager: mcp,
         showStatus: content => this.msgboard.appendMessages({ role: 'notice', content })
@@ -133,11 +133,15 @@ class VantaUI {
     this.editor = new EditorComponent(
       this.tui,
       (text) => this.onSubmit(text),
+      (text) => this.onFollowUpSubmit(text),
       () => this.abort(),
       () => this.handleDequeue(),
       () => this.msgboard.toggleThinking(),
       () => this.msgboard.toggleTools(),
-      this.commandRegistry.getAutocompleteCommands(),
+      [
+        ...this.commandRegistry.list(),
+        ...createSkillCompletions(skills.list())
+      ],
       () => this.readClipboardContentForEditor()
     )
     this.selectorHost = new SelectorHost(this.tui, this.editor)
@@ -266,9 +270,12 @@ class VantaUI {
     this.showLoader(`${event.displayName}...`)
   }
 
-  /** 同步底部排队区里的 follow-up 预览，数量由队列摘要行统一展示。 */
-  private onQueueChanged(queued: readonly UserMessage[]) {
-    this.pendingQueue.setMessages(queued.map(message => formatSkillInvocation(message.content)))
+  /** 同步底部排队区里的 steering 与 follow-up 预览。 */
+  private onQueueChanged(queued: QueuedMessages) {
+    this.pendingQueue.setQueues(
+      queued.steering.map(message => formatSkillInvocation(message.content)),
+      queued.followUp.map(message => formatSkillInvocation(message.content))
+    )
     this.tui.requestRender()
   }
 
@@ -306,61 +313,90 @@ class VantaUI {
     this.nextImageNumber = highestNumber + 1
   }
 
-  /** 处理编辑器提交，并把引用的剪贴板图片附加到用户消息。 */
+  /** 处理 Enter 提交：运行中进入 steering 队列，空闲时启动新任务。 */
   private async onSubmit(text: string) {
+    await this.submitInput(text, 'steer')
+  }
+
+  /** 处理 alt+enter 提交：运行中进入 follow-up 队列，空闲时与 Enter 走同一路径。 */
+  private async onFollowUpSubmit(text: string) {
+    await this.submitInput(text, 'followUp')
+  }
+
+  /** 统一提交入口：先解析为命令、skill 或普通消息，再按当前运行状态发送或入队。 */
+  private async submitInput(text: string, target: QueueTarget) {
     try {
-      /** 去除输入首尾空白后再进行命令匹配或发送消息。 */
+      /** 去除输入首尾空白后再进行解析，空输入直接忽略。 */
       const normalizedText = text.trim()
       if (!normalizedText) return
 
-      const commandHandled = await this.commandRegistry.execute(normalizedText)
-      if (commandHandled) {
+      const submission = parseSubmission(normalizedText, this.commandRegistry.list(), this.skills.list())
+      if (submission.type === 'command') {
+        await submission.command.execute(submission.argumentText)
         this.pendingImages.length = 0
         return
       }
       const images = this.takePendingImages(normalizedText)
-      if (this.agent.isRunning) {
-        /** 运行中的普通文本进入 follow-up 队列，真正发送时才上屏和落盘。 */
-        this.agent.followUp(this.agent.createUserMessages(normalizedText, images))
+      if (submission.type === 'skill' && this.agent.isRunning) {
+        await this.queueSkillInvocation(submission.name, submission.task, images, target)
         return
       }
-      await this.submitTask(normalizedText, undefined, images)
+      if (submission.type === 'message' && this.agent.isRunning) {
+        /** 运行中的消息真正发送时才上屏和落盘。 */
+        this.enqueueUserMessage(submission.text, images, target)
+        return
+      }
+      await this.submitTask(submission, images)
     } catch (error) {
       /** 命令或提交失败时在对话中保留错误，避免异常被静默丢弃。 */
-      const content = error instanceof Error ? error.message : String(error)
-      this.msgboard.appendMessages({ role: 'error', content })
+      this.showError(error)
     }
   }
 
-  /** 命令与普通消息共用提交入口；普通消息可以携带剪贴板图片附件。 */
-  private async submitTask(task: string, skillName?: string, images: ImageContentBlock[] = []) {
+  /** 空闲时提交普通文本或 skill，负责并发保护、skill 展开与错误展示。 */
+  private async submitTask(submission: InlineSubmission, images: ImageContentBlock[]) {
     if (this.submitting) throw new Error('Another request is already being submitted.')
     this.submitting = true
     try {
-      this.showLoader(skillName ? 'Loading skill...' : 'Connecting...')
-      let content = task
-      if (skillName) {
-        const controller = new AbortController()
-        this.pendingSkillLoad = controller
+      this.showLoader(submission.type === 'skill' ? 'Loading skill...' : 'Connecting...')
+      let content: string
+      if (submission.type === 'skill') {
         /** 展开 skill 正文期间禁用提交，避免窗口内的回车撞上 submitting 校验而报错。 */
         this.editor.setDisabled(true)
         try {
-          content = await expandSkillInvocation(this.skills, skillName, task, controller.signal)
-          if (controller.signal.aborted) throw new Error('Operation aborted')
-          this.pendingSkillLoad = undefined
+          content = await this.loadSkillContent(submission.name, submission.task)
         } finally {
           this.editor.setDisabled(false)
         }
+      } else {
+        content = submission.text
       }
       await this.runUserMessage(this.agent.createUserMessages(content, images))
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      this.msgboard.appendMessages({ role: 'error', content: message })
+      this.showError(error)
     } finally {
-      this.pendingSkillLoad = undefined
       this.hideLoader()
       this.submitting = false
     }
+  }
+
+  /** 展开 skill 正文并登记当前加载句柄，供 Esc 中止展开。 */
+  private async loadSkillContent(name: string, task: string): Promise<string> {
+    const controller = new AbortController()
+    this.pendingSkillLoad = controller
+    try {
+      const content = await expandSkillInvocation(this.skills, name, task, controller.signal)
+      if (controller.signal.aborted) throw new Error('Operation aborted')
+      return content
+    } finally {
+      if (this.pendingSkillLoad === controller) this.pendingSkillLoad = undefined
+    }
+  }
+
+  /** 把异常信息作为错误消息展示到对话中。 */
+  private showError(error: unknown): void {
+    const content = error instanceof Error ? error.message : String(error)
+    this.msgboard.appendMessages({ role: 'error', content })
   }
 
   /** 上屏并发送一条已构造好的用户消息，结束时统一收起 Loader。 */
@@ -374,23 +410,22 @@ class VantaUI {
     }
   }
 
-  /** 运行中先展开 skill 调用再入队，出队后与普通排队消息走同一条发送路径。 */
-  private async queueSkillFollowUp(name: string, task: string): Promise<void> {
-    const controller = new AbortController()
-    this.pendingSkillLoad = controller
-    try {
-      const content = await expandSkillInvocation(this.skills, name, task, controller.signal)
-      if (controller.signal.aborted) throw new Error('Operation aborted')
-      const userMessage = this.agent.createUserMessages(content)
-      /** 展开期间本轮可能已经结束，此时降级为普通提交，避免消息在入队时被丢弃。 */
-      if (!this.agent.isRunning) {
-        await this.runUserMessage(userMessage)
-        return
-      }
-      this.agent.followUp(userMessage)
-    } finally {
-      if (this.pendingSkillLoad === controller) this.pendingSkillLoad = undefined
+  /** 按提交目标把一条消息送入对应的运行中队列。 */
+  private enqueueUserMessage(content: string, images: ImageContentBlock[], target: QueueTarget): void {
+    const userMessage = this.agent.createUserMessages(content, images)
+    if (target === 'steer') this.agent.steer(userMessage)
+    else this.agent.followUp(userMessage)
+  }
+
+  /** 运行中先展开 skill 调用再按目标类型入队，展开期间本轮结束时降级为普通提交。 */
+  private async queueSkillInvocation(name: string, task: string, images: ImageContentBlock[], target: QueueTarget): Promise<void> {
+    const content = await this.loadSkillContent(name, task)
+    /** 展开期间本轮可能已经结束，此时降级为普通提交，避免消息在入队时被丢弃。 */
+    if (!this.agent.isRunning) {
+      await this.runUserMessage(this.agent.createUserMessages(content, images))
+      return
     }
+    this.enqueueUserMessage(content, images, target)
   }
 
   /** 只提取仍然存在于输入文本中的图片标记，并清空待发送附件。 */
@@ -414,16 +449,16 @@ class VantaUI {
     this.tui.requestRender()
   }
 
-  /** 取出全部排队消息并拼回编辑器，可选在空队列时给出提示。 */
+  /** 取出全部排队消息并拼回编辑器，steering 在前、follow-up 在后。 */
   private restoreQueuedMessages(showEmptyNotice: boolean): number {
-    const queued = this.agent.clearFollowUps()
+    const queued = this.agent.clearQueuedMessages()
     if (queued.length === 0) {
       if (showEmptyNotice) {
         this.msgboard.appendMessages({ role: 'notice', content: 'No queued messages to restore.' })
       }
       return 0
     }
-    /** 队列消息按入队顺序用空行拼接，再接到编辑器现有文本前面。 */
+    /** 全部消息由 Agent 按 steering 在前、follow-up 在后返回，这里只做文本拼接。 */
     const queuedText = queued.map(message => message.content).join('\n\n')
     const currentText = this.editor.getText()
     const combinedText = [queuedText, currentText].filter(text => text.trim()).join('\n\n')

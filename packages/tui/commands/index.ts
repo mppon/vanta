@@ -1,4 +1,3 @@
-import type { SlashCommand } from '@earendil-works/pi-tui'
 import type { TuiCommand } from './types'
 
 class SlashCommandRegistry {
@@ -8,26 +7,9 @@ class SlashCommandRegistry {
     this.commands = commands
   }
 
-  public getAutocompleteCommands(): SlashCommand[] {
+  /** 返回全部命令，供统一提交解析和编辑器补全共用。 */
+  public list(): readonly TuiCommand[] {
     return this.commands
-  }
-
-  /** 解析并分发 slash command；返回是否已消费当前输入。 */
-  public async execute(input: string): Promise<boolean> {
-    /** 统一去除首尾空白后再判断命令格式。 */
-    const normalizedInput = input.trim()
-    if (!normalizedInput.startsWith('/')) return false
-
-    /** 第一段作为命令名，剩余文本原样交给对应命令校验。 */
-    const commandMatch = /^\/([^\s]+)(?:\s+([\s\S]*))?$/.exec(normalizedInput)
-    const commandName = commandMatch?.[1] ?? ''
-    const argumentText = commandMatch?.[2] ?? ''
-    const command = this.commands.find(item => item.name === commandName)
-    // 未注册的斜杠命令按普通消息提交，避免用户输入被静默丢弃。
-    if (!command) return false
-
-    await command.execute(argumentText)
-    return true
   }
 }
 
