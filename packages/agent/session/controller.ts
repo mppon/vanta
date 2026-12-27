@@ -50,6 +50,12 @@ export class SessionController {
     return await this.manager.list()
   }
 
+  /** 确保当前有已激活 session；首次发送消息前按需创建。 */
+  public async ensure(): Promise<Session> {
+    if (this.currentSession) return this.currentSession
+    return await this.create()
+  }
+
   /** 创建并激活一个全新的 session。 */
   public async create(options: NewSessionOptions = {}): Promise<Session> {
     const session = await this.manager.create({

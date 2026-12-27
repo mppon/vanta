@@ -34,6 +34,8 @@ import { readClipboardContent } from './image-clipboard'
 interface SessionActions {
   /** 返回当前 session id。 */
   currentId(): string | undefined
+  /** 确保当前 session 已创建，供首次发送消息前调用。 */
+  ensure(): Promise<Session>
   /** 列出可恢复的 session。 */
   list(): Promise<import('../agent/session').SessionSummary[]>
   /** 创建新的 session。 */
@@ -68,6 +70,7 @@ class VantaUI {
   private footer: Footer
   private commandRegistry: SlashCommandRegistry
   private readonly skills: SkillRegistry
+  private readonly sessions: SessionActions
   private pendingSkillLoad?: AbortController
   private submitting = false
   private readonly pendingImages: PendingImage[] = []
@@ -77,6 +80,7 @@ class VantaUI {
   constructor(agent: VantaAgent, models: readonly ClientProfile[], saveModelSelection: (id: string) => void, skills: SkillRegistry, mcp: McpManager, sessions: SessionActions, onQuit?: () => void) {
     this.agent = agent
     this.skills = skills
+    this.sessions = sessions
     const terminal = new ProcessTerminal();
     this.tui = new TuiAltScreen(terminal);
     this.loaderContainer = new Container();
@@ -406,8 +410,9 @@ class VantaUI {
     this.msgboard.appendMessages({ role: 'error', content })
   }
 
-  /** 上屏并发送一条已构造好的用户消息，结束时统一收起 Loader。 */
+  /** 上屏并发送一条已构造好的用户消息，首次发送前确保 session 已创建。 */
   private async runUserMessage(userMessage: UserMessage) {
+    await this.sessions.ensure()
     this.msgboard.appendMessages({ role: 'user', content: userMessage.content })
     this.showLoader('Connecting...')
     try {

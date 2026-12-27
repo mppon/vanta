@@ -82,7 +82,6 @@ export class ApplicationRuntime {
         systemPrompt
       })
       this.sessionController = new SessionController(this.sessions, this.agent)
-      await this.sessionController.create({ modelId: profile.id })
 
       new VantaUI(
         this.agent,
