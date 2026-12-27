@@ -106,8 +106,11 @@ class OpenAIResponsesClient implements ModelClient {
       }
 
       if (block.type === 'thinking') {
-        if (block.providerData && asRecord(block.providerData)?.type === 'reasoning') {
-          reasoningItems.push(block.providerData as ResponseInputItem)
+        if (
+          block.providerData?.protocol === PROTOCOL
+          && asRecord(block.providerData.value)?.type === 'reasoning'
+        ) {
+          reasoningItems.push(block.providerData.value as ResponseInputItem)
         }
         continue
       }
@@ -136,8 +139,8 @@ class OpenAIResponsesClient implements ModelClient {
         continue
       }
 
-      if (block.provider === PROTOCOL) {
-        otherItems.push(block.data as ResponseInputItem)
+      if (block.providerData?.protocol === PROTOCOL) {
+        otherItems.push(block.providerData.value as ResponseInputItem)
       }
     }
 
@@ -242,7 +245,10 @@ class OpenAIResponsesClient implements ModelClient {
           } else if (content.type === 'refusal') {
             blocks.push({ type: 'refusal', text: content.refusal })
           } else {
-            blocks.push({ type: 'provider', provider: PROTOCOL, data: item })
+            blocks.push({
+              type: 'provider',
+              providerData: { protocol: PROTOCOL, value: item }
+            })
           }
         }
         continue
@@ -266,11 +272,18 @@ class OpenAIResponsesClient implements ModelClient {
           .map(part => asRecord(part)?.text)
           .filter((part): part is string => typeof part === 'string')
           .join('\n')
-        blocks.push({ type: 'thinking', text, providerData: item })
+        blocks.push({
+          type: 'thinking',
+          text,
+          providerData: { protocol: PROTOCOL, value: item }
+        })
         continue
       }
 
-      blocks.push({ type: 'provider', provider: PROTOCOL, data: item })
+      blocks.push({
+        type: 'provider',
+        providerData: { protocol: PROTOCOL, value: item }
+      })
     }
     return blocks
   }

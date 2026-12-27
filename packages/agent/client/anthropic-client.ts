@@ -90,8 +90,8 @@ class AnthropicClient implements ModelClient {
         continue
       }
 
-      if (block.provider === PROTOCOL) {
-        content.push(block.data as ContentBlockParam)
+      if (block.providerData?.protocol === PROTOCOL) {
+        content.push(block.providerData.value as ContentBlockParam)
       }
     }
     return content
@@ -175,14 +175,14 @@ class AnthropicClient implements ModelClient {
         return {
           type: 'thinking',
           text: block.thinking,
-          providerData: block
+          providerData: { protocol: PROTOCOL, value: block }
         }
       }
       if (block.type === 'redacted_thinking') {
         return {
           type: 'thinking',
           text: '',
-          providerData: block
+          providerData: { protocol: PROTOCOL, value: block }
         }
       }
       if (block.type === 'tool_use') {
@@ -195,8 +195,7 @@ class AnthropicClient implements ModelClient {
       }
       return {
         type: 'provider',
-        provider: PROTOCOL,
-        data: block
+        providerData: { protocol: PROTOCOL, value: block }
       }
     })
   }

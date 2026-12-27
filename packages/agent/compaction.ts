@@ -1,7 +1,6 @@
 import type { ConversationMessage } from './protocol'
 import type { ModelClient } from './client'
 import { estimateMessageTokens } from './context-budget'
-import { formatConversationToText } from './protocol'
 
 type UserCutPoint = {
     firstKeptEntryId: number
@@ -114,6 +113,34 @@ function findFirstKeptEntryId(
     return { type: 'none' }
 }
 
+
+/** 将统一消息序列化为压缩模型可读的文本。 */
+function formatConversationToText(messages: readonly ConversationMessage[]): string {
+    return messages.map(message => {
+        if (message.role === 'system') return `\n\n System: ${message.content}`
+        if (message.role === 'user') {
+            const imageHint = message.images?.length ? ` [${message.images.length} image attachment(s)]` : ''
+            return `\n\n User: ${message.content}${imageHint}`
+        }
+        if (message.role === 'tool') {
+            return message.toolResults
+                .map(result => `\n\n Tool Call Output: ${JSON.stringify({ id: result.id, content: result.content, isError: result.isError, images: result.images?.map(image => ({ mimeType: image.mimeType })) })}`)
+                .join('')
+        }
+
+        const content = message.content.map(block => {
+            if (block.type === 'text' || block.type === 'thinking' || block.type === 'refusal') {
+                return block.text
+            }
+            if (block.type === 'tool_call') {
+                return `Tool Call: ${JSON.stringify({ id: block.id, name: block.name, arguments: block.arguments })}`
+            }
+            if (block.type === 'image') return `Image (${block.mimeType})`
+            return `Provider Content (${block.providerData?.protocol ?? 'unknown'})`
+        }).join('\n')
+        return `\n\n Assistant: ${content}`
+    }).join('')
+}
 
 function buildCompactionPrompt(previousSummary: string, text: string, turnText?: string): string {
     return `

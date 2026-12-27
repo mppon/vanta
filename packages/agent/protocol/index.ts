@@ -35,11 +35,17 @@ export interface ImageContentBlock {
   mimeType: string
 }
 
+/** 用于保留同一 Provider 原始载荷的统一包装，带协议标识避免跨 Provider 误用。 */
+export interface ProviderMessageData {
+  protocol: ClientProtocol
+  value: unknown
+}
+
 /** 思考内容块；providerData 用于保留目标协议要求的签名或加密字段。 */
 export interface ThinkingContentBlock {
   type: 'thinking'
   text: string
-  providerData?: unknown
+  providerData?: ProviderMessageData
 }
 
 /** 工具调用内容块。 */
@@ -59,8 +65,7 @@ export interface RefusalContentBlock {
 /** 无法映射的 Provider 内容块，保留在同一 Provider 内继续对话。 */
 export interface ProviderContentBlock {
   type: 'provider'
-  provider: ClientProtocol
-  data: unknown
+  providerData: ProviderMessageData
 }
 
 export type ContentBlock =
@@ -84,15 +89,6 @@ export interface ToolResult {
   content: string
   isError: boolean
   images?: ImageContentBlock[]
-}
-
-/** 兼容旧名称；新代码使用 ToolResult。 */
-export type MessageToolResult = ToolResult
-
-/** 用于保留同一 Provider 继续请求所需的原始消息数据。 */
-export interface ProviderMessageData {
-  protocol: ClientProtocol
-  value: unknown
 }
 
 export interface UserMessage {
@@ -282,32 +278,4 @@ export function normalizeModelError(error: unknown, provider?: ClientProtocol): 
     return new ModelError(message, { code: 'network', retryable: true, provider, cause: error })
   }
   return new ModelError(message, { code: 'unknown', retryable: false, provider, cause: error })
-}
-
-/** 将统一消息序列化为压缩模型可读的文本。 */
-export function formatConversationToText(messages: ConversationMessage[]): string {
-  return messages.map(message => {
-    if (message.role === 'system') return `\n\n System: ${message.content}`
-    if (message.role === 'user') {
-      const imageHint = message.images?.length ? ` [${message.images.length} image attachment(s)]` : ''
-      return `\n\n User: ${message.content}${imageHint}`
-    }
-    if (message.role === 'tool') {
-      return message.toolResults
-        .map(result => `\n\n Tool Call Output: ${JSON.stringify({ id: result.id, content: result.content, isError: result.isError, images: result.images?.map(image => ({ mimeType: image.mimeType })) })}`)
-        .join('')
-    }
-
-    const content = message.content.map(block => {
-      if (block.type === 'text' || block.type === 'thinking' || block.type === 'refusal') {
-        return block.text
-      }
-      if (block.type === 'tool_call') {
-        return `Tool Call: ${JSON.stringify({ id: block.id, name: block.name, arguments: block.arguments })}`
-      }
-      if (block.type === 'image') return `Image (${block.mimeType})`
-      return `Provider Content (${block.provider})`
-    }).join('\n')
-    return `\n\n Assistant: ${content}`
-  }).join('')
 }
