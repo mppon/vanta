@@ -11,10 +11,6 @@ import { getMarkdownTheme } from "../theme";
 
 /** 折叠与展开共用的水平缩进，保证思考块与正文左对齐。 */
 const PADDING_X = 1
-/** 两种状态都在顶部留一行，让思考块与上文之间始终有分隔。 */
-const PADDING_TOP = 1
-/** 展开态的底部留白，让内容与后续正文拉开距离；折叠态只有一行，不再留底部空行。 */
-const PADDING_BOTTOM = 1
 /** 折叠预览只取末尾片段，避免每次流式更新都处理完整内容。 */
 const PREVIEW_SOURCE_LIMIT = 240
 const COLLAPSED_MARKER = '▸'
@@ -113,19 +109,10 @@ class ThinkingBlock implements Component {
     this.view.invalidate()
   }
 
+  /** 渲染思考内容；垂直间距由外层容器统一控制。 */
   public render(width: number): string[] {
     const contentWidth = Math.max(1, width - PADDING_X * 2)
-    const body = this.view.render(contentWidth).map(line => this.padLine(line, width))
-    const blank = ' '.repeat(width)
-    const topPadding = Array.from({ length: PADDING_TOP }, () => blank)
-
-    /** 折叠态只有一行且不额外留底部空行，避免连续思考块之间过于稀疏。 */
-    if (!this.view.isExpanded) {
-      return [...topPadding, ...body]
-    }
-
-    const bottomPadding = Array.from({ length: PADDING_BOTTOM }, () => blank)
-    return [...topPadding, ...body, ...bottomPadding]
+    return this.view.render(contentWidth).map(line => this.padLine(line, width))
   }
 
   /** 补齐到完整宽度，保持每行定长，便于上层按行做差异渲染。 */

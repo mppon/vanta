@@ -8,8 +8,6 @@ import chalk from "chalk";
 import { getMarkdownTheme } from "../theme";
 
 const PADDING_X = 1
-const PADDING_TOP = 1
-const PADDING_BOTTOM = 1
 const ERROR_LABEL = 'Error'
 
 /** 错误内容始终展开显示，不参与工具块的展开状态切换。 */
@@ -24,15 +22,12 @@ class ErrorBlock implements Component {
     this.markdown.invalidate()
   }
 
+  /** 渲染错误内容；块间距由外层容器统一控制。 */
   public render(width: number): string[] {
     const contentWidth = Math.max(1, width - PADDING_X * 2)
     const title = truncateToWidth(chalk.redBright.bold(ERROR_LABEL), contentWidth)
-    const body = [title, ...this.markdown.render(contentWidth)]
+    return [title, ...this.markdown.render(contentWidth)]
       .map(line => this.padLine(line, width))
-    const blank = ' '.repeat(width)
-    const topPadding = Array.from({ length: PADDING_TOP }, () => blank)
-    const bottomPadding = Array.from({ length: PADDING_BOTTOM }, () => blank)
-    return [...topPadding, ...body, ...bottomPadding]
   }
 
   /** 补齐到终端宽度，避免错误块影响上层的按行渲染。 */

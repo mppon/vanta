@@ -1,4 +1,4 @@
-import { Container, type TUI } from "@earendil-works/pi-tui";
+import type { TUI } from "@earendil-works/pi-tui";
 import { UserMessages } from "./userMessages";
 import { AssistantMessages, type AssistantContentType } from './assistantMessages'
 import { createThinkingVisibility } from './thinkingVisibility'
@@ -7,6 +7,7 @@ import { ErrorBlock } from './errorBlock'
 import { NoticeBlock } from './noticeBlock'
 import type { SessionHistoryEntry } from '../../../agent/session'
 import { CompactionBlock } from './compactionBlock'
+import { BlockContainer } from './blockContainer'
 
 type MessagesType =
   | { role: 'user', content: string }
@@ -27,7 +28,7 @@ type MessagesType =
     arguments: unknown
     isNewMessage: boolean
   }
-class MessagesBoard extends Container {
+class MessagesBoard extends BlockContainer {
   private tui: TUI
   private currentMessage: AssistantMessages
   /** 思考块展开状态的真源；所有消息中的思考块都读取这一份。 */

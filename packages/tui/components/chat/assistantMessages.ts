@@ -1,4 +1,4 @@
-import { Container } from "@earendil-works/pi-tui";
+import { BlockContainer } from './blockContainer'
 import { TextBlock } from './textBlock'
 import { ThinkingBlock } from './thinkingBlock'
 import type { ThinkingVisibility } from './thinkingVisibility'
@@ -8,7 +8,7 @@ import type { ToolVisibility } from './toolVisibility'
 type AssistantContentType = 'text' | 'thinking'
 type AssistantBlock = TextBlock | ThinkingBlock
 
-class AssistantMessages extends Container {
+class AssistantMessages extends BlockContainer {
   /** 流式文本/思考块以模型返回的 blockId 为键，工具块另存一份，避免两种键空间互相污染。 */
   private blocks = new Map<string | number, AssistantBlock>()
   private toolBlocks = new Map<string, ToolBlock>()

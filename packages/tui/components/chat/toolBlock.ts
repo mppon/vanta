@@ -8,8 +8,6 @@ import chalk from "chalk";
 import { getMarkdownTheme } from "../theme";
 
 const PADDING_X = 1
-const PADDING_TOP = 1
-const PADDING_BOTTOM = 1
 const COLLAPSED_MARKER = '▸'
 const EXPANDED_MARKER = '▾'
 const TOOL_LABEL = 'Tool'
@@ -54,11 +52,6 @@ class ToolView implements Component {
 
   get isExpanded(): boolean {
     return this.expanded
-  }
-
-  /** 无参数的工具展开后也没有内容，用于跳过多余的底部留白。 */
-  get hasContent(): boolean {
-    return this.markdownContent.length > 0
   }
 
   constructor(name: string, args: unknown, expanded: boolean) {
@@ -110,18 +103,10 @@ class ToolBlock implements Component {
     this.view.invalidate()
   }
 
+  /** 渲染工具标题和参数；垂直间距由外层容器统一控制。 */
   public render(width: number): string[] {
     const contentWidth = Math.max(1, width - PADDING_X * 2)
-    const body = this.view.render(contentWidth).map(line => this.padLine(line, width))
-    const blank = ' '.repeat(width)
-    const topPadding = Array.from({ length: PADDING_TOP }, () => blank)
-
-    if (!this.view.isExpanded || !this.view.hasContent) {
-      return [...topPadding, ...body]
-    }
-
-    const bottomPadding = Array.from({ length: PADDING_BOTTOM }, () => blank)
-    return [...topPadding, ...body, ...bottomPadding]
+    return this.view.render(contentWidth).map(line => this.padLine(line, width))
   }
 
   private padLine(line: string, width: number): string {

@@ -9,16 +9,12 @@ import chalk from 'chalk'
 class CompactionBlock implements Component {
   public invalidate(): void {}
 
-  /** 渲染单行压缩分隔标记；只保留顶部留白，与折叠块共用间距约定。 */
+  /** 渲染单行压缩分隔标记；块间距由外层容器统一控制。 */
   public render(width: number): string[] {
     const contentWidth = Math.max(1, width - 4)
     const title = truncateToWidth(chalk.yellow.bold('Context Compacted'), contentWidth)
     const line = truncateToWidth(`${chalk.yellow('│')}  ${title}`, Math.max(0, width))
-    const blank = ' '.repeat(Math.max(0, width))
-    return [
-      blank,
-      line + ' '.repeat(Math.max(0, width - visibleWidth(line)))
-    ]
+    return [line + ' '.repeat(Math.max(0, width - visibleWidth(line)))]
   }
 }
 
