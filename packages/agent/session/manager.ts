@@ -57,7 +57,7 @@ export class SessionManager {
       await this.catalog.remove(metadata.id).catch(() => {})
       throw error
     }
-    return { metadata, messages: [], contextMessages: [] }
+    return { metadata, messages: [], history: [], contextMessages: [] }
   }
 
   /** 列出当前项目可恢复的 session。 */
@@ -129,6 +129,7 @@ export class SessionManager {
       return {
         metadata,
         messages: [...source.messages],
+        history: source.history.map(entry => ({ ...entry })),
         contextMessages: source.contextMessages.map(message => ({ ...message })),
         ...(source.compactionSummary !== undefined
           ? { compactionSummary: source.compactionSummary }

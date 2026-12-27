@@ -5,12 +5,14 @@ import { createThinkingVisibility } from './thinkingVisibility'
 import { createToolVisibility } from './toolVisibility'
 import { ErrorBlock } from './errorBlock'
 import { NoticeBlock } from './noticeBlock'
-import type { ConversationMessage } from '../../../agent/protocol'
+import type { SessionHistoryEntry } from '../../../agent/session'
+import { CompactionBlock } from './compactionBlock'
 
 type MessagesType =
   | { role: 'user', content: string }
   | { role: 'error', content: string }
   | { role: 'notice', content: string }
+  | { role: 'compaction' }
   | {
     role: 'assistant'
     content: string
@@ -81,6 +83,11 @@ class MessagesBoard extends Container {
         this.tui.requestRender()
         break
       }
+      case 'compaction': {
+        this.addChild(new CompactionBlock())
+        this.tui.requestRender()
+        break
+      }
       case 'assistant': {
         this.ensureCurrentMessage(messages.isNewMessage)
         this.currentMessage.updateMessage(messages.content, messages.contentType, messages.blockId)
@@ -96,14 +103,21 @@ class MessagesBoard extends Container {
     }
   }
 
-  /** 用已保存的统一消息重建当前 session 的可见历史。 */
-  public loadConversation(messages: readonly ConversationMessage[]): void {
+  /** 用已保存的 transcript 历史重建当前 session 的可见历史。 */
+  public loadConversation(entries: readonly SessionHistoryEntry[]): void {
     this.clear()
     this.currentMessage = new AssistantMessages(this.thinkingVisibility, this.toolVisibility)
     let isNewMessage = true
     let blockId = 0
 
-    for (const message of messages) {
+    for (const entry of entries) {
+      if (entry.type === 'compaction') {
+        this.addChild(new CompactionBlock())
+        isNewMessage = true
+        continue
+      }
+
+      const message = entry.message
       if (message.role === 'user') {
         this.addChild(new UserMessages(message.content))
         isNewMessage = true

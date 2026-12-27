@@ -10,6 +10,7 @@ export type {
   NewSessionOptions,
   Session,
   SessionCompactionEntry,
+  SessionHistoryEntry,
   SessionMessageEntry,
   SessionStatus,
   SessionSummary

@@ -188,7 +188,8 @@ class VantaUI {
       onToolCall: this.onToolCall.bind(this),
       onToolStart: this.onToolStart.bind(this),
       onQueueChanged: this.onQueueChanged.bind(this),
-      onUserMessageDequeued: this.onUserMessageDequeued.bind(this)
+      onUserMessageDequeued: this.onUserMessageDequeued.bind(this),
+      onCompacted: this.onCompacted.bind(this)
     })
   }
 
@@ -279,6 +280,12 @@ class VantaUI {
     this.tui.requestRender()
   }
 
+  /** 压缩完成后立即把压缩标题插入当前可见历史。 */
+  private onCompacted() {
+    this.msgboard.appendMessages({ role: 'compaction' })
+    this.isNewMessage = true
+  }
+
   /** 队列消息真正发送时作为普通用户消息上屏，并开启新的助手消息块。 */
   private onUserMessageDequeued(message: UserMessage) {
     this.msgboard.appendMessages({ role: 'user', content: message.content })
@@ -291,7 +298,7 @@ class VantaUI {
     if (this.agent.isRunning) throw new Error('Cannot switch session while the agent is running.')
     this.pendingImages.length = 0
     this.syncNextImageNumber(session.messages)
-    this.msgboard.loadConversation(session.messages)
+    this.msgboard.loadConversation(session.history)
     this.isNewMessage = true
     this.hideLoader()
     this.msgboard.appendMessages({

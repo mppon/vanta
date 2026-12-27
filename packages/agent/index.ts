@@ -56,6 +56,7 @@ interface AgentListener {
   onToolStart: (event: ToolStartEvent) => void
   onQueueChanged?: (queued: QueuedMessages) => void
   onUserMessageDequeued?: (message: UserMessage) => void
+  onCompacted?: (summary: string) => void
 }
 
 class VantaAgent {
@@ -425,6 +426,7 @@ class VantaAgent {
         : message
     ))
     this.compactionSummary = compacted.summary
+    this.listeners.forEach(listener => listener.onCompacted?.(compacted.summary))
   }
 
   /** 从当前消息列表中读取系统提示。 */

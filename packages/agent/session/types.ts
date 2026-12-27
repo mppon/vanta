@@ -29,9 +29,12 @@ export interface SessionCompactionEntry {
   firstKeptEntryId: string
 }
 
+export type SessionHistoryEntry = SessionMessageEntry | SessionCompactionEntry
+
 export interface Session {
   metadata: SessionSummary
   messages: ConversationMessage[]
+  history: SessionHistoryEntry[]
   contextMessages: ConversationMessage[]
   compactionSummary?: string
 }

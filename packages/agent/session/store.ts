@@ -13,6 +13,7 @@ import {
 } from './paths'
 import type {
   SessionCompactionEntry,
+  SessionHistoryEntry,
   SessionMessageEntry,
   SessionStatus
 } from './types'
@@ -128,19 +129,28 @@ export class SessionStore {
     })
   }
 
-  /** 读取完整 transcript 消息、当前模型上下文和最近压缩摘要。 */
+  /** 读取完整 transcript 消息、可见历史、当前模型上下文和最近压缩摘要。 */
   public async readSnapshot(id: string): Promise<{
     messages: ConversationMessage[]
+    history: SessionHistoryEntry[]
     contextMessages: ConversationMessage[]
     compactionSummary?: string
   }> {
     return await this.enqueue(id, async () => {
       const records = await this.readRecords(id)
-      const messages = records
-        .filter((record): record is MessageRecord => record.type === 'message')
-        .map(record => record.message)
+      const messages: ConversationMessage[] = []
+      const history: SessionHistoryEntry[] = []
+      for (const record of records) {
+        if (record.type === 'message') {
+          messages.push(record.message)
+          history.push(this.toMessageEntry(record))
+        } else if (record.type === 'compaction') {
+          history.push(this.toCompactionEntry(record))
+        }
+      }
       return {
         messages,
+        history,
         ...this.buildContextEntries(records)
       }
     })
