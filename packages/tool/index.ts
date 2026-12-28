@@ -9,6 +9,7 @@ import { LoadSkillTool } from './skill'
 import { McpTool } from './mcp'
 import { ReadFileTool } from './read'
 import { ReadImageTool } from './read-image'
+import { createWebTools, WebFetchTool } from './web'
 import { WriteFileTool } from './write'
 import Schema, { type Validator } from 'typebox/schema'
 import { parseStreamingJson } from './utils/json-parse'
@@ -230,6 +231,8 @@ export {
   ToolManage,
   ReadFileTool,
   ReadImageTool,
+  createWebTools,
+  WebFetchTool,
   WriteFileTool
 }
 

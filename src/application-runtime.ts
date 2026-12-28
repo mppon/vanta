@@ -11,6 +11,7 @@ import {
   ReadFileTool,
   ReadImageTool,
   ToolManage,
+  createWebTools,
   WriteFileTool
 } from '../packages/tool'
 import { VantaUI } from '../packages/tui'
@@ -55,6 +56,7 @@ export class ApplicationRuntime {
 
     try {
       const mcpTools = await this.mcp.start()
+      const webTools = createWebTools()
       const toolManage = new ToolManage([
         new BashTool(),
         new ReadFileTool(),
@@ -66,7 +68,8 @@ export class ApplicationRuntime {
         new FindTool(),
         new LsTool(),
         new LoadSkillTool(this.skills),
-        ...mcpTools
+        ...mcpTools,
+        ...webTools
       ])
       const systemPrompt = buildSystemPrompt({
         cwd: process.cwd(),
