@@ -13,7 +13,7 @@ function isMissingPathError(error: unknown): boolean {
 }
 
 /** 获取文件修改队列使用的规范键；已有路径优先使用真实路径。 */
-async function getMutationQueueKey(filePath: string): Promise<string> {
+export async function getMutationQueueKey(filePath: string): Promise<string> {
   const resolvedPath = resolve(filePath)
   try {
     return await realpath(resolvedPath)

@@ -1,6 +1,7 @@
 import { VantaAgent } from '../packages/agent'
 import { createModelClient } from '../packages/agent/client'
 import {
+  ApplyPatchTool,
   BashTool,
   EditFileTool,
   FindTool,
@@ -60,6 +61,7 @@ export class ApplicationRuntime {
         new ReadImageTool(),
         new WriteFileTool(),
         new EditFileTool(),
+        new ApplyPatchTool(),
         new GrepTool(),
         new FindTool(),
         new LsTool(),

@@ -1,4 +1,5 @@
 import { BaseTool, type ToolExecutionContext, type ToolImage, type ToolResult } from "./base"
+import { ApplyPatchTool } from './apply-patch'
 import { BashTool } from './bash'
 import { EditFileTool } from './edit'
 import { FindTool } from './find'
@@ -218,6 +219,7 @@ class ToolManage {
 }
 
 export {
+  ApplyPatchTool,
   BashTool,
   EditFileTool,
   FindTool,
