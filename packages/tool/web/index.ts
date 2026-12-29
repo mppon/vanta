@@ -2,10 +2,12 @@ import type { BaseTool } from '../base'
 import { WebFetchTool } from './fetch'
 import type { WebFetchImpl } from './utils/http'
 import type { WebLookup } from './utils/url-safety'
+import type { ProxyConfig } from '../utils/proxy-env'
 
 export interface CreateWebToolsOptions {
   fetchImpl?: WebFetchImpl
   lookup?: WebLookup
+  proxyConfig?: ProxyConfig
 }
 
 export { WebFetchTool } from './fetch'
@@ -16,7 +18,8 @@ export function createWebTools(options: CreateWebToolsOptions = {}): BaseTool[] 
   return [
     new WebFetchTool({
       fetchImpl: options.fetchImpl,
-      lookup: options.lookup
+      lookup: options.lookup,
+      proxyConfig: options.proxyConfig
     })
   ]
 }

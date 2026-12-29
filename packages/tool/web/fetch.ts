@@ -5,6 +5,7 @@ import { extractHtml } from './utils/html'
 import { fetchWebResource, type WebFetchImpl } from './utils/http'
 import { truncateChars } from './utils/truncate'
 import { defaultWebLookup, type WebLookup } from './utils/url-safety'
+import type { ProxyConfig } from '../utils/proxy-env'
 
 const FETCH_TIMEOUT_MS = 15_000
 const FETCH_MAX_BYTES = 2 * 1024 * 1024
@@ -17,6 +18,7 @@ const END_UNTRUSTED_CONTENT = '--- END UNTRUSTED WEB CONTENT ---'
 export interface WebFetchToolOptions {
   fetchImpl?: WebFetchImpl
   lookup?: WebLookup
+  proxyConfig?: ProxyConfig
 }
 
 /** 规范化普通文本资源的换行和首尾空白。 */
@@ -29,6 +31,7 @@ export class WebFetchTool extends BaseTool<WebFetchInput> {
   readonly displayName = 'Web fetch'
   private readonly fetchImpl?: WebFetchImpl
   private readonly lookup: WebLookup
+  private readonly proxyConfig?: ProxyConfig
 
   readonly definition = {
     name: 'web_fetch',
@@ -65,6 +68,7 @@ export class WebFetchTool extends BaseTool<WebFetchInput> {
     super()
     this.fetchImpl = options.fetchImpl
     this.lookup = options.lookup ?? defaultWebLookup
+    this.proxyConfig = options.proxyConfig
   }
 
   /** 校验参数、抓取目标 URL、提取正文并按字符上限截断输出。 */
@@ -103,7 +107,8 @@ export class WebFetchTool extends BaseTool<WebFetchInput> {
       userAgent: FETCH_USER_AGENT,
       signal: context.signal,
       fetchImpl: this.fetchImpl,
-      lookup: this.lookup
+      lookup: this.lookup,
+      proxyConfig: this.proxyConfig
     })
 
     if (context.signal?.aborted) throw new Error('Operation aborted')

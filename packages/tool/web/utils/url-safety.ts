@@ -180,12 +180,8 @@ async function resolvePublicHost(
   return addresses
 }
 
-/** 解析并校验用户提供的 http/https URL，同时返回已校验的目标地址列表。 */
-export async function resolveWebTarget(
-  rawUrl: string,
-  lookup: WebLookup = defaultWebLookup,
-  signal?: AbortSignal
-): Promise<WebTarget> {
+/** 校验 URL 格式并拒绝本地主机名和私网 IP 字面量，不执行 DNS 查询。 */
+export function validateWebUrlSyntax(rawUrl: string): URL {
   const value = rawUrl.trim()
   if (!value) throw new Error('URL is required.')
 
@@ -206,6 +202,23 @@ export async function resolveWebTarget(
     throw new Error('URL must include a hostname.')
   }
 
+  const normalized = normalizeUrlHostname(url.hostname)
+  if (!normalized || isBlockedHostname(normalized)) {
+    throw new Error(`Blocked local or internal hostname: ${url.hostname}`)
+  }
+  if (isIP(normalized) !== 0 && isBlockedAddress(normalized)) {
+    throw new Error(`Blocked private or local IP address: ${normalized}`)
+  }
+  return url
+}
+
+/** 解析并校验用户提供的 http/https URL，同时返回已校验的目标地址列表。 */
+export async function resolveWebTarget(
+  rawUrl: string,
+  lookup: WebLookup = defaultWebLookup,
+  signal?: AbortSignal
+): Promise<WebTarget> {
+  const url = validateWebUrlSyntax(rawUrl)
   const addresses = await resolvePublicHost(url.hostname, lookup, signal)
   return { url, addresses }
 }

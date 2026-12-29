@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { delimiter } from 'node:path'
 import { getManagedToolBinDirectory } from './managed-tool-manager'
+import { applyProxyEnvToProcessEnvironment, getAgentEnvFilePath } from './proxy-env'
 
 export interface ShellConfig {
   shell: string
@@ -91,16 +92,20 @@ export function getShellConfig(customShellPath?: string): ShellConfig {
   return bashOnPath ? getBashShellConfig(bashOnPath) : { shell: 'sh', args: ['-c'] }
 }
 
-/** 复制当前进程环境，并确保 Vanta 管理的工具目录位于 PATH 中。 */
-export function getShellEnv(): NodeJS.ProcessEnv {
+/** 复制当前进程环境，补充 .env 代理配置，并确保 Vanta 管理的工具目录位于 PATH 中。 */
+export function getShellEnv(
+  environment: NodeJS.ProcessEnv = process.env,
+  envFilePath: string = getAgentEnvFilePath()
+): NodeJS.ProcessEnv {
+  const shellEnvironment = applyProxyEnvToProcessEnvironment(environment, envFilePath)
   const binDirectory = getManagedToolBinDirectory()
-  const pathKey = Object.keys(process.env).find(key => key.toLowerCase() === 'path') ?? 'PATH'
-  const currentPath = process.env[pathKey] ?? ''
+  const pathKey = Object.keys(shellEnvironment).find(key => key.toLowerCase() === 'path') ?? 'PATH'
+  const currentPath = shellEnvironment[pathKey] ?? ''
   const pathEntries = currentPath.split(delimiter).filter(Boolean)
   const updatedPath = pathEntries.includes(binDirectory)
     ? currentPath
     : [binDirectory, currentPath].filter(Boolean).join(delimiter)
-  return { ...process.env, [pathKey]: updatedPath }
+  return { ...shellEnvironment, [pathKey]: updatedPath }
 }
 
 /** 跨平台终止指定进程及其后代进程。 */

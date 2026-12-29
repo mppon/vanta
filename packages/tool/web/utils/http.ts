@@ -1,6 +1,7 @@
-import { Agent, fetch as undiciFetch, type Dispatcher } from 'undici'
+import { Agent, fetch as undiciFetch, ProxyAgent, type Dispatcher } from 'undici'
+import { loadProxyConfig, resolveProxyForUrl, type ProxyConfig } from '../../utils/proxy-env'
 import { parseContentType, type ParsedContentType } from './content'
-import { defaultWebLookup, resolveWebTarget, type ResolvedAddress, type WebLookup, type WebTarget } from './url-safety'
+import { defaultWebLookup, resolveWebTarget, validateWebUrlSyntax, type ResolvedAddress, type WebLookup, type WebTarget } from './url-safety'
 
 export interface WebHttpResponse {
   body: Buffer
@@ -20,6 +21,7 @@ export interface WebHttpRequestOptions {
   signal?: AbortSignal
   fetchImpl?: WebFetchImpl
   lookup?: WebLookup
+  proxyConfig?: ProxyConfig
 }
 
 export interface WebFetchRequestInit {
@@ -107,6 +109,45 @@ function createPinnedDispatcher(target: WebTarget): Dispatcher {
   })
 }
 
+/** 创建代理请求使用的 ProxyAgent，支持 HTTP/HTTPS/SOCKS5 代理地址。 */
+function createProxyDispatcher(proxyUrl: string, targetProtocol: string): Dispatcher {
+  let parsed: URL
+  try {
+    parsed = new URL(proxyUrl)
+  } catch {
+    throw new Error('Invalid proxy URL.')
+  }
+  const supportedProtocols = new Set(['http:', 'https:', 'socks5:', 'socks:'])
+  if (!supportedProtocols.has(parsed.protocol)) {
+    throw new Error(`Unsupported proxy protocol "${parsed.protocol}". Only http, https, and socks5 proxies are supported.`)
+  }
+  // HTTP 目标走 HTTP 代理时使用标准绝对 URL 转发，其余情况使用 CONNECT 隧道。
+  const proxyTunnel = !(targetProtocol === 'http:' && parsed.protocol === 'http:')
+  return new ProxyAgent({ uri: parsed.toString(), proxyTunnel })
+}
+
+/** 解析请求目标：命中代理时不本地解析 DNS，直连时绑定已校验的 IP 地址。 */
+async function resolveRequestTarget(
+  rawUrl: string,
+  lookup: WebLookup,
+  signal: AbortSignal,
+  proxyConfig: ProxyConfig | undefined,
+  useProxy: boolean
+): Promise<{ url: URL; dispatcher?: Dispatcher }> {
+  if (useProxy) {
+    const url = validateWebUrlSyntax(rawUrl)
+    const proxyUrl = resolveProxyForUrl(url, proxyConfig ?? { noProxy: [] })
+    if (proxyUrl) {
+      return { url, dispatcher: createProxyDispatcher(proxyUrl, url.protocol) }
+    }
+  }
+  const target = await resolveWebTarget(rawUrl, lookup, signal)
+  return {
+    url: target.url,
+    ...(useProxy ? { dispatcher: createPinnedDispatcher(target) } : {})
+  }
+}
+
 /** 关闭请求使用的 dispatcher，失败时再强制销毁避免泄漏连接。 */
 async function closeDispatcher(dispatcher: Dispatcher | undefined): Promise<void> {
   if (!dispatcher) return
@@ -177,6 +218,8 @@ export async function fetchWebResource(
 
   const fetchImpl = options.fetchImpl ?? (undiciFetch as unknown as WebFetchImpl)
   const lookup = options.lookup ?? defaultWebLookup
+  const useProxy = options.fetchImpl === undefined
+  const proxyConfig = useProxy ? (options.proxyConfig ?? loadProxyConfig()) : undefined
   const controller = new AbortController()
   let timedOut = false
   let currentUrl: URL | undefined
@@ -193,16 +236,18 @@ export async function fetchWebResource(
 
   try {
     const redirects: string[] = []
-    let target = await resolveWebTarget(options.url, lookup, controller.signal)
-    currentUrl = target.url
+    let nextUrl = options.url
 
     while (true) {
       if (signal?.aborted) throw new Error('Operation aborted')
       if (timedOut) throw new Error(`Web fetch timed out after ${options.timeoutMs}ms.`)
 
-      const dispatcher = options.fetchImpl ? undefined : createPinnedDispatcher(target)
+      const resolved = await resolveRequestTarget(nextUrl, lookup, controller.signal, proxyConfig, useProxy)
+      const targetUrl = resolved.url
+      currentUrl = targetUrl
+      const dispatcher = resolved.dispatcher
       try {
-        const response = await fetchImpl(currentUrl.toString(), {
+        const response = await fetchImpl(targetUrl.toString(), {
           method: 'GET',
           redirect: 'manual',
           signal: controller.signal,
@@ -223,15 +268,14 @@ export async function fetchWebResource(
             throw new Error(`Too many redirects (maximum ${options.maxRedirects}).`)
           }
 
-          let nextUrl: URL
+          let redirectUrl: URL
           try {
-            nextUrl = new URL(location, currentUrl)
+            redirectUrl = new URL(location, targetUrl)
           } catch {
             throw new Error(`Invalid redirect URL: ${location}`)
           }
-          target = await resolveWebTarget(nextUrl.toString(), lookup, controller.signal)
-          currentUrl = target.url
-          redirects.push(currentUrl.toString())
+          nextUrl = redirectUrl.toString()
+          redirects.push(nextUrl)
           continue
         }
 
@@ -254,7 +298,7 @@ export async function fetchWebResource(
         const body = await readResponseBody(response, options.maxBytes)
         return {
           body,
-          finalUrl: currentUrl.toString(),
+          finalUrl: targetUrl.toString(),
           status: response.status,
           statusText: response.statusText,
           contentType,
