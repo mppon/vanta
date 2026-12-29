@@ -92,27 +92,43 @@ class ThinkingView implements Component {
 
 class ThinkingBlock implements Component {
   private view: ThinkingView
+  private cachedWidth?: number
+  private cachedLines?: string[]
 
   constructor(content: string, expanded: boolean) {
     this.view = new ThinkingView(content, expanded)
   }
 
+  /** 更新思考内容，并清空当前块按宽度缓存的渲染结果。 */
   public setContent(content: string): void {
     this.view.setContent(content)
+    this.cachedWidth = undefined
+    this.cachedLines = undefined
   }
 
+  /** 同步展开状态，状态变化时清空当前块的渲染缓存。 */
   public setExpanded(expanded: boolean): void {
+    if (this.view.isExpanded === expanded) return
     this.view.setExpanded(expanded)
+    this.cachedWidth = undefined
+    this.cachedLines = undefined
   }
 
+  /** 清空子视图与当前块的渲染缓存。 */
   public invalidate(): void {
     this.view.invalidate()
+    this.cachedWidth = undefined
+    this.cachedLines = undefined
   }
 
-  /** 渲染思考内容；垂直间距由外层容器统一控制。 */
+  /** 渲染思考内容；同一宽度下复用上次结果，避免滚动时重复计算预览。 */
   public render(width: number): string[] {
+    if (this.cachedLines && this.cachedWidth === width) return this.cachedLines
     const contentWidth = Math.max(1, width - PADDING_X * 2)
-    return this.view.render(contentWidth).map(line => this.padLine(line, width))
+    const lines = this.view.render(contentWidth).map(line => this.padLine(line, width))
+    this.cachedWidth = width
+    this.cachedLines = lines
+    return lines
   }
 
   /** 补齐到完整宽度，保持每行定长，便于上层按行做差异渲染。 */
