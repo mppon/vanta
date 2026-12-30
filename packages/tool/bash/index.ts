@@ -195,7 +195,7 @@ export class BashTool extends BaseTool<BashInput> {
     name: 'bash',
     // 在当前工作目录执行 bash 命令并返回 stdout 和 stderr。输出保留最后 ${DEFAULT_MAX_LINES} 行或 ${DEFAULT_MAX_BYTES / 1_024}KB；截断时完整输出保存到临时文件。可选 timeout 使用秒为单位，默认不超时。
     description:
-      `Run a Bash command in the current working directory and return stdout and stderr. Output retains the last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1_024}KB; the full output is saved to a temporary file if truncated. Optional timeout is in seconds; no timeout by default.`,
+      `Run a Bash command in the current working directory and return stdout and stderr. Each call already starts in the working directory; do not prepend cd to it unless changing directories. Output retains the last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1_024}KB; the full output is saved to a temporary file if truncated. Optional timeout is in seconds; no timeout by default.`,
     input_schema: {
       type: 'object',
       properties: {
