@@ -38,6 +38,7 @@ const defaultLsOperations: LsOperations = {
 /** 列出目录内容，目录名称以 `/` 结尾。 */
 export class LsTool extends BaseTool<LsInput> {
   readonly displayName = 'List directory'
+  readonly canRunInParallel = true
   private readonly cwd: string
   private readonly operations: LsOperations
 

@@ -103,52 +103,66 @@ class ToolManage {
     return { success: true, tool, arguments: parsedArguments }
   }
 
-  /** 按调用顺序执行工具；取消后为当前及剩余调用补齐错误结果。 */
+  /** 全部为只读工具时并行执行，任一调用包含写操作时按顺序串行执行，结果顺序与调用顺序一致。 */
   public async executeAll(
     calls: ToolCall[],
     context: ToolExecutionContext = {},
     onToolStart?: (name: string) => void
   ): Promise<ToolCallResult[]> {
-    const results: ToolCallResult[] = []
-
-    for (const call of calls) {
-      if (context.signal?.aborted) {
-        results.push(this.abortedResult(call.id))
-        continue
-      }
-
-      try {
-        const prepared = this.prepareCall(call.name, call.arguments)
-        if (!prepared.success) {
-          results.push({
-            tool_use_id: call.id,
-            content: prepared.error,
-            is_error: true
-          })
-          continue
-        }
-        onToolStart?.(call.name)
-        const result = await this.executePrepared(prepared.tool, prepared.arguments, context)
-        results.push(context.signal?.aborted
-          ? this.abortedResult(call.id)
-          : {
-              tool_use_id: call.id,
-              content: result.content,
-              is_error: !result.success,
-              ...(result.images ? { images: result.images } : {})
-            })
-      } catch (error) {
-        results.push(context.signal?.aborted
-          ? this.abortedResult(call.id)
-          : {
-              tool_use_id: call.id,
-              content: error instanceof Error ? error.message : String(error),
-              is_error: true
-            })
-      }
+    if (this.canRunInParallel(calls)) {
+      return await Promise.all(calls.map(call => this.executeCall(call, context, onToolStart)))
     }
 
+    const results: ToolCallResult[] = []
+    for (const call of calls) {
+      results.push(await this.executeCall(call, context, onToolStart))
+    }
     return results
+  }
+
+  /** 判断一批调用能否并行执行；存在未知或不可并行的工具时返回 false。 */
+  private canRunInParallel(calls: ToolCall[]): boolean {
+    return calls.length > 1 && calls.every(call =>
+      this.tools.find(tool => tool.definition.name === call.name)?.canRunInParallel === true
+    )
+  }
+
+  /** 执行单个工具调用；取消后为当前调用补齐错误结果。 */
+  private async executeCall(
+    call: ToolCall,
+    context: ToolExecutionContext,
+    onToolStart?: (name: string) => void
+  ): Promise<ToolCallResult> {
+    if (context.signal?.aborted) return this.abortedResult(call.id)
+
+    try {
+      const prepared = this.prepareCall(call.name, call.arguments)
+      if (!prepared.success) {
+        return {
+          tool_use_id: call.id,
+          content: prepared.error,
+          is_error: true
+        }
+      }
+      onToolStart?.(call.name)
+      const result = await this.executePrepared(prepared.tool, prepared.arguments, context)
+      return context.signal?.aborted
+        ? this.abortedResult(call.id)
+        : {
+            tool_use_id: call.id,
+            content: result.content,
+            is_error: !result.success,
+            ...(result.images ? { images: result.images } : {})
+          }
+    } catch (error) {
+      return context.signal?.aborted
+        ? this.abortedResult(call.id)
+        : {
+            tool_use_id: call.id,
+            content: error instanceof Error ? error.message : String(error),
+            is_error: true
+          }
+    }
   }
 
   /** 不可执行响应中的调用只返回错误结果，不解析参数也不启动工具。 */

@@ -29,6 +29,7 @@ function normalizeRawText(content: string): string {
 /** 抓取 http/https 网页并返回适合模型阅读的 Markdown 或纯文本内容。 */
 export class WebFetchTool extends BaseTool<WebFetchInput> {
   readonly displayName = 'Web fetch'
+  readonly canRunInParallel = true
   private readonly fetchImpl?: WebFetchImpl
   private readonly lookup: WebLookup
   private readonly proxyConfig?: ProxyConfig

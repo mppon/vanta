@@ -24,6 +24,8 @@ export interface ToolExecutionContext {
 }
 export abstract class BaseTool<TInput = unknown> {
   abstract readonly displayName: string;
+  // 标记工具能否与其他调用并行执行，默认按有副作用处理
+  readonly canRunInParallel: boolean = false;
   abstract readonly definition: ToolDefinition;
   abstract execute(
     input: TInput,

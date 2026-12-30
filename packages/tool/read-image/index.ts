@@ -26,6 +26,7 @@ const defaultReadImageOperations: ReadImageOperations = {
 /** 读取图片文件并将其作为 base64 图片内容块返回给模型。 */
 export class ReadImageTool extends BaseTool<ReadImageInput> {
   readonly displayName = 'Read image'
+  readonly canRunInParallel = true
   private readonly cwd: string
   private readonly operations: ReadImageOperations
 

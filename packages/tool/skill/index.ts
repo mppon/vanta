@@ -3,6 +3,7 @@ import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
 
 export class LoadSkillTool extends BaseTool<{ name: string }> {
   readonly displayName = 'Load skill'
+  readonly canRunInParallel = true
   readonly definition = {
     name: 'load_skill',
     // 按名称加载已发现的 Skill 完整说明。仅在任务与 Skill 描述匹配时使用。
