@@ -159,6 +159,8 @@ export type AgentErrorCode =
   | 'rate_limit'
   | 'timeout'
   | 'network'
+  | 'stream'
+  | 'conflict'
   | 'invalid_request'
   | 'server'
   | 'protocol'
@@ -169,6 +171,8 @@ export interface AgentErrorOptions {
   retryable: boolean
   provider?: ClientProtocol
   cause?: unknown
+  status?: number
+  retryAfterAt?: number
 }
 
 /** Agent 边界上的统一错误基类。 */
@@ -176,13 +180,19 @@ export class AgentError extends Error {
   readonly code: AgentErrorCode
   readonly retryable: boolean
   readonly provider?: ClientProtocol
+  readonly status?: number
+  /** 服务端 Retry-After 计算出的绝对截止时间，单位毫秒。 */
+  readonly retryAfterAt?: number
 
+  /** 保存错误分类、Provider 信息和可选的服务端重试截止时间。 */
   constructor(message: string, options: AgentErrorOptions) {
     super(message, { cause: options.cause })
     this.name = 'AgentError'
     this.code = options.code
     this.retryable = options.retryable
     this.provider = options.provider
+    this.status = options.status
+    this.retryAfterAt = options.retryAfterAt
   }
 }
 
@@ -231,7 +241,50 @@ function getErrorStatus(error: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined
 }
 
+/** 读取错误的构造函数名，用于识别 SDK 的连接和取消错误类型。 */
+function getErrorConstructorName(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined
+  return error.constructor?.name
+}
+
+/** 按大小写不敏感的方式读取响应头字段，兼容 Headers 对象和普通对象。 */
+function getErrorHeader(error: unknown, name: string): string | undefined {
+  const headers = getErrorProperty(error, 'headers')
+  if (!headers || typeof headers !== 'object') return undefined
+  const maybeHeaders = headers as { get?: (key: string) => unknown }
+  if (typeof maybeHeaders.get === 'function') {
+    const value = maybeHeaders.get(name)
+    return typeof value === 'string' ? value : undefined
+  }
+  const record = headers as Record<string, unknown>
+  const key = Object.keys(record).find(item => item.toLowerCase() === name.toLowerCase())
+  if (!key) return undefined
+  const value = record[key]
+  if (typeof value === 'string') return value
+  if (Array.isArray(value) && typeof value[0] === 'string') return value[0]
+  return undefined
+}
+
+/** 解析 Retry-After 或 retry-after-ms 响应头为绝对截止时间。 */
+function getRetryAfterAt(error: unknown): number | undefined {
+  const now = Date.now()
+  const millisecondsHeader = getErrorHeader(error, 'retry-after-ms')?.trim()
+  if (millisecondsHeader && /^\d+$/.test(millisecondsHeader)) {
+    return now + Number(millisecondsHeader)
+  }
+  const header = getErrorHeader(error, 'retry-after')?.trim()
+  if (!header) return undefined
+  if (/^\d+$/.test(header)) {
+    return now + Number(header) * 1000
+  }
+  const deadline = Date.parse(header)
+  if (Number.isNaN(deadline)) return undefined
+  return Math.max(now, deadline)
+}
+
+/** 判断错误是否属于用户取消，取消永远不参与重试。 */
 function isAbortLikeError(error: unknown): boolean {
+  if (getErrorConstructorName(error) === 'APIUserAbortError') return true
   const name = getErrorProperty(error, 'name')
   if (name === 'AbortError' || name === 'CancellationError') return true
   const message = getErrorProperty(error, 'message')
@@ -240,21 +293,41 @@ function isAbortLikeError(error: unknown): boolean {
 
 /** 只将明确的底层网络错误标记为可重试，避免把未知错误误判为网络错误。 */
 function isNetworkLikeError(error: unknown): boolean {
-  const name = getErrorProperty(error, 'name')
-  if (name === 'FetchError' || name === 'NetworkError') return true
+  const visited = new Set<unknown>()
+  let current: unknown = error
+  while (current && typeof current === 'object' && !visited.has(current)) {
+    visited.add(current)
+    const constructorName = getErrorConstructorName(current)
+    if (constructorName === 'APIConnectionError' || constructorName === 'APIConnectionTimeoutError') {
+      return true
+    }
+    const name = getErrorProperty(current, 'name')
+    if (name === 'FetchError' || name === 'NetworkError') return true
 
-  const code = getErrorProperty(error, 'code')
-  if (typeof code === 'string' && [
-    'ECONNRESET',
-    'ECONNREFUSED',
-    'ENOTFOUND',
-    'ENETUNREACH',
-    'EAI_AGAIN',
-    'ETIMEDOUT'
-  ].includes(code.toUpperCase())) return true
+    const code = getErrorProperty(current, 'code')
+    if (typeof code === 'string' && [
+      'ECONNRESET',
+      'ECONNREFUSED',
+      'ECONNABORTED',
+      'ENOTFOUND',
+      'ENETUNREACH',
+      'EHOSTUNREACH',
+      'EPIPE',
+      'EAI_AGAIN',
+      'ETIMEDOUT',
+      'UND_ERR_CONNECT_TIMEOUT',
+      'UND_ERR_HEADERS_TIMEOUT',
+      'UND_ERR_BODY_TIMEOUT',
+      'UND_ERR_SOCKET'
+    ].includes(String(code).toUpperCase())) return true
 
-  const message = getErrorProperty(error, 'message')
-  return typeof message === 'string' && /fetch failed|network error/i.test(message)
+    const message = getErrorProperty(current, 'message')
+    if (typeof message === 'string' && /fetch failed|network error|connection error|socket hang up/i.test(message)) {
+      return true
+    }
+    current = getErrorProperty(current, 'cause')
+  }
+  return false
 }
 
 /** 将 SDK 或网络错误转换为 Agent 边界上的统一错误。 */
@@ -266,21 +339,36 @@ export function normalizeModelError(error: unknown, provider?: ClientProtocol): 
   }
 
   const status = getErrorStatus(error)
+  const retryAfterAt = getRetryAfterAt(error)
   const message = error instanceof Error ? error.message : String(error)
+  // 401 和 403 表示认证或权限失败，不重试。
   if (status === 401 || status === 403) {
-    return new ModelError(message, { code: 'authentication', retryable: false, provider, cause: error })
+    return new ModelError(message, { code: 'authentication', retryable: false, provider, cause: error, status })
   }
-  if (status === 408 || status === 429) {
-    return new ModelError(message, { code: status === 429 ? 'rate_limit' : 'timeout', retryable: true, provider, cause: error })
+  // 408 请求超时和 425 请求过早，服务端状态可能恢复，可重试。
+  if (status === 408 || status === 425) {
+    return new ModelError(message, { code: 'timeout', retryable: true, provider, cause: error, status, retryAfterAt })
   }
+  // 409 表示服务端资源冲突，通常是暂时状态，可重试。
+  if (status === 409) {
+    return new ModelError(message, { code: 'conflict', retryable: true, provider, cause: error, status, retryAfterAt })
+  }
+  // 429 表示触发限流，按服务端建议等待后重试。
+  if (status === 429) {
+    return new ModelError(message, { code: 'rate_limit', retryable: true, provider, cause: error, status, retryAfterAt })
+  }
+  // 5xx 表示服务端内部错误，可重试。
   if (status !== undefined && status >= 500) {
-    return new ModelError(message, { code: 'server', retryable: true, provider, cause: error })
+    return new ModelError(message, { code: 'server', retryable: true, provider, cause: error, status, retryAfterAt })
   }
+  // 其余 4xx 属于请求本身的问题，不重试。
   if (status !== undefined && status >= 400) {
-    return new ModelError(message, { code: 'invalid_request', retryable: false, provider, cause: error })
+    return new ModelError(message, { code: 'invalid_request', retryable: false, provider, cause: error, status })
   }
+  // 明确的连接或网络错误可重试。
   if (isNetworkLikeError(error)) {
-    return new ModelError(message, { code: 'network', retryable: true, provider, cause: error })
+    return new ModelError(message, { code: 'network', retryable: true, provider, cause: error, retryAfterAt })
   }
+  // 无法归类的错误保持不可重试，避免误判。
   return new ModelError(message, { code: 'unknown', retryable: false, provider, cause: error })
 }

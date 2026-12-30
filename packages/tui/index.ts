@@ -7,7 +7,7 @@ import {
   VStack,
   CancellableLoader
 } from "@earendil-works/pi-tui";
-import type { ConversationMessage, ImageContentBlock, QueuedMessages, ToolCallEvent, ToolStartEvent, UserMessage, VantaAgent } from "../agent";
+import type { ConversationMessage, ImageContentBlock, QueuedMessages, RetryEvent, ToolCallEvent, ToolStartEvent, UserMessage, VantaAgent } from "../agent";
 import { createModelClient, type ClientProfile } from '../agent/client'
 import { MessagesBoard } from './components/chat/MessagesBoard'
 import { PendingQueue } from './components/pendingQueue'
@@ -191,6 +191,7 @@ class VantaUI {
       onThinking: this.onThinking.bind(this),
       onToolCall: this.onToolCall.bind(this),
       onToolStart: this.onToolStart.bind(this),
+      onRetry: this.onRetry.bind(this),
       onQueueChanged: this.onQueueChanged.bind(this),
       onUserMessageDequeued: this.onUserMessageDequeued.bind(this),
       onCompacted: this.onCompacted.bind(this)
@@ -273,6 +274,14 @@ class VantaUI {
 
   private onToolStart(event: ToolStartEvent) {
     this.showLoader(`${event.displayName}...`)
+  }
+
+  /** 在底部 loader 展示模型请求重试进度和等待时间。 */
+  private onRetry(event: RetryEvent) {
+    const delay = event.delayMs >= 1000
+      ? `${(event.delayMs / 1000).toFixed(event.delayMs % 1000 === 0 ? 0 : 1)}s`
+      : `${Math.round(event.delayMs)}ms`
+    this.showLoader(`Retrying in ${delay} (${event.attempt}/${event.maxAttempts})...`)
   }
 
   /** 同步底部排队区里的 steering 与 follow-up 预览。 */

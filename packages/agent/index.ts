@@ -9,9 +9,10 @@ import {
   type ToolCall,
   type UserMessage,
   getToolCalls,
-  ProtocolError
+  ModelError
 } from './protocol'
 import { compactionMessages, type CompactionResult } from './compaction'
+import { streamWithRetry, type RetryEvent } from './retry'
 import { AgentState } from './state'
 import type {
   SessionCompactionEntry,
@@ -54,6 +55,7 @@ interface AgentListener {
   onThinking: (content: string, blockId: string | number) => void
   onToolCall: (event: ToolCallEvent) => void
   onToolStart: (event: ToolStartEvent) => void
+  onRetry?: (event: RetryEvent) => void
   onQueueChanged?: (queued: QueuedMessages) => void
   onUserMessageDequeued?: (message: UserMessage) => void
   onCompacted?: (summary: string) => void
@@ -168,6 +170,11 @@ class VantaAgent {
     this.listeners.forEach(listener => listener.onQueueChanged?.(queued))
   }
 
+  /** 把模型请求重试事件通知给所有监听者。 */
+  private notifyRetry(event: RetryEvent): void {
+    this.listeners.forEach(listener => listener.onRetry?.(event))
+  }
+
   /** 取走并清空 steering 队列，返回按入队顺序排列的消息。 */
   private takeSteeringQueue(): UserMessage[] {
     const queued = this.steeringQueue
@@ -233,7 +240,8 @@ class VantaAgent {
       this.messages,
       this.client,
       signal,
-      this.compactionSummary
+      this.compactionSummary,
+      event => this.notifyRetry(event)
     )
     if (!compacted) return
     await this.persistConversation(compacted)
@@ -249,7 +257,8 @@ class VantaAgent {
         this.messages,
         this.client,
         controller.signal,
-        this.compactionSummary
+        this.compactionSummary,
+        event => this.notifyRetry(event)
       )
       if (controller.signal.aborted) return false
       if (!compacted) return false
@@ -323,10 +332,11 @@ class VantaAgent {
           this.client.maxOutputTokens,
           usedTokens
         )
-        for await (const event of this.client.sendMessages(this.messages, this.tools, {
-          maxOutputTokens,
-          signal
-        })) {
+        for await (const event of streamWithRetry(
+          requestOptions => this.client.sendMessages(this.messages, this.tools, requestOptions),
+          { maxOutputTokens, signal },
+          { onRetry: event => this.notifyRetry(event) }
+        )) {
           if (event.type === 'start') {
             this.listeners.forEach(listener => listener.onStart())
           }
@@ -380,7 +390,9 @@ class VantaAgent {
 
         if (signal.aborted) break
         if (!receivedEnd) {
-          throw new ProtocolError('Model stream ended without a terminal response.', {
+          throw new ModelError('Model stream ended without a terminal response.', {
+            code: 'stream',
+            retryable: true,
             provider: this.client.protocol
           })
         }
@@ -439,6 +451,7 @@ class VantaAgent {
 export {
   VantaAgent,
   type QueuedMessages,
+  type RetryEvent,
   type ToolCallEvent,
   type ToolStartEvent
 }

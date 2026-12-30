@@ -9,7 +9,7 @@ import type {
   StopReason,
   Usage
 } from '../protocol'
-import { normalizeModelError, ProtocolError } from '../protocol'
+import { ModelError, normalizeModelError, ProtocolError } from '../protocol'
 import {
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_MAX_OUTPUT_TOKENS,
@@ -48,7 +48,9 @@ class AnthropicClient implements ModelClient {
     this.currentReasoningEffort = profile.reasoningEffort ?? DEFAULT_REASONING_EFFORT
     this.client = new Anthropic({
       apiKey: profile.apiKey,
-      baseURL: profile.baseURL
+      baseURL: profile.baseURL,
+      // 重试统一由 Agent 的重试包装负责，避免 SDK 内部重试重复计数。
+      maxRetries: 0
     })
   }
 
@@ -275,8 +277,14 @@ class AnthropicClient implements ModelClient {
 
       const textPartials = new Map<number, string>()
       const thinkingPartials = new Map<number, string>()
+      let receivedMessageStop = false
 
       for await (const chunk of stream) {
+        if (chunk.type === 'message_stop') {
+          receivedMessageStop = true
+          continue
+        }
+
         if (chunk.type === 'message_start') {
           yield { type: 'start' }
           continue
@@ -314,11 +322,18 @@ class AnthropicClient implements ModelClient {
         }
       }
 
+      if (!receivedMessageStop && !options.signal?.aborted) {
+        throw new ModelError(
+          'Anthropic stream ended without a message_stop event.',
+          { code: 'stream', retryable: true, provider: PROTOCOL }
+        )
+      }
+
       /** 由 SDK 合并完整内容、工具参数、停止原因和 usage，避免重复实现流聚合。 */
       const message = await stream.finalMessage()
       yield this.formatMessageStop(message)
     } catch (error) {
-      if (error instanceof ProtocolError) throw error
+      if (error instanceof ProtocolError || error instanceof ModelError) throw error
       throw normalizeModelError(error, PROTOCOL)
     }
   }

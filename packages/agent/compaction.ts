@@ -1,6 +1,7 @@
 import type { ConversationMessage, UserMessage } from './protocol'
 import type { ModelClient } from './client'
 import { estimateMessageTokens } from './context-budget'
+import { retryModelRequest, type RetryEvent } from './retry'
 
 type UserCutPoint = {
     firstKeptEntryId: number
@@ -184,12 +185,13 @@ export function buildCompactionMessage(summary: string): UserMessage {
     }
 }
 
-/** 根据上一次压缩摘要计算切入点并生成新的上下文消息；存在摘要时跳过 system 后的 checkpoint 消息。 */
+/** 根据上一次压缩摘要计算切入点并生成新的上下文消息；存在摘要时跳过 system 后的 checkpoint 消息，模型请求失败时按策略重试。 */
 export async function compactionMessages(
     AgentMessages: ConversationMessage[],
     client: ModelClient,
     signal: AbortSignal,
-    previousSummary?: string
+    previousSummary?: string,
+    onRetry?: (event: RetryEvent) => void
 ): Promise<CompactionResult | undefined> {
     const lastKeptEntry = previousSummary === undefined ? 0 : 1
     const summaryContext = previousSummary ?? ''
@@ -207,10 +209,13 @@ export async function compactionMessages(
         const inputMessages = AgentMessages.slice(lastKeptEntry + 1, firstKeptEntryId)
         const text = formatConversationToText(inputMessages)
         const prompt = buildCompactionPrompt(summaryContext, text)
-        const { text: summary } = await client.sendPromptToLlm(prompt, {
-            maxOutputTokens: Math.floor(client.reserveTokens * 0.8),
-            signal
-        })
+        const { text: summary } = await retryModelRequest(
+            () => client.sendPromptToLlm(prompt, {
+                maxOutputTokens: Math.floor(client.reserveTokens * 0.8),
+                signal
+            }),
+            { signal, onRetry }
+        )
 
         const compactionMessage = buildCompactionMessage(summary)
         // 重新构建消息列表，保留系统消息、用户消息和压缩后的助手消息
@@ -234,10 +239,13 @@ export async function compactionMessages(
         const text = formatConversationToText(inputMessages)
         const turnText = formatConversationToText(turnMessages)
         const prompt = buildCompactionPrompt(summaryContext, text, turnText)
-        const { text: summary } = await client.sendPromptToLlm(prompt, {
-            maxOutputTokens: Math.floor(client.reserveTokens * 0.8),
-            signal
-        })
+        const { text: summary } = await retryModelRequest(
+            () => client.sendPromptToLlm(prompt, {
+                maxOutputTokens: Math.floor(client.reserveTokens * 0.8),
+                signal
+            }),
+            { signal, onRetry }
+        )
 
         const compactionMessage = buildCompactionMessage(summary)
         // 重新构建消息列表，保留系统消息、用户消息和压缩后的助手消息

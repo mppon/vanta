@@ -68,7 +68,9 @@ class OpenAIResponsesClient implements ModelClient {
     this.currentReasoningEffort = profile.reasoningEffort ?? DEFAULT_REASONING_EFFORT
     this.client = new OpenAI({
       apiKey: profile.apiKey,
-      baseURL: profile.baseURL
+      baseURL: profile.baseURL,
+      // 重试统一由 Agent 的重试包装负责，避免 SDK 内部重试重复计数。
+      maxRetries: 0
     })
   }
 
@@ -430,9 +432,9 @@ class OpenAIResponsesClient implements ModelClient {
       }
 
       if (!receivedTerminalResponse && !options.signal?.aborted) {
-        throw new ProtocolError(
+        throw new ModelError(
           'OpenAI Responses stream ended without a terminal response event.',
-          { provider: PROTOCOL }
+          { code: 'stream', retryable: true, provider: PROTOCOL }
         )
       }
     } catch (error) {
