@@ -1,6 +1,6 @@
 import type { PermissionMode } from '../../permission'
-import { PermissionModeSelectorComponent } from '../components/permissionModeSelector'
-import type { SelectorFactory } from '../components/selectorHost'
+import { PermissionModeSelectorComponent } from '../components/selectors/permissionModeSelector'
+import type { SelectorFactory } from '../components/selectors/selectorHost'
 import type { TuiCommand } from './types'
 
 interface PermissionsCommandActions {

@@ -11,8 +11,8 @@ import type {
   PermissionAction,
   PermissionApprovalChoice,
   PermissionApprovalRequest
-} from '../../permission'
-import { DynamicBorder } from './dynamicBorder'
+} from '../../../permission'
+import { DynamicBorder } from '../shared/dynamicBorder'
 
 /** 将权限动作转换为界面展示的英文标签。 */
 function actionLabel(action: PermissionAction): string {

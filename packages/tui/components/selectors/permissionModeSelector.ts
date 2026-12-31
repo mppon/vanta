@@ -7,8 +7,8 @@ import {
   Text
 } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import type { PermissionMode } from '../../permission'
-import { DynamicBorder } from './dynamicBorder'
+import type { PermissionMode } from '../../../permission'
+import { DynamicBorder } from '../shared/dynamicBorder'
 
 /** 展示权限模式选择器并返回选中的模式。 */
 class PermissionModeSelectorComponent extends Container implements Focusable {

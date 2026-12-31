@@ -7,7 +7,7 @@ import {
   type Component
 } from "@earendil-works/pi-tui";
 import chalk from "chalk";
-import { getMarkdownTheme } from "../theme";
+import { getMarkdownTheme } from "../shared/theme";
 
 /** 折叠与展开共用的水平缩进，保证思考块与正文左对齐。 */
 const PADDING_X = 1

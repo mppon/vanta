@@ -7,8 +7,8 @@ import {
   Text
 } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import type { ModelInfo } from '../../application'
-import { DynamicBorder } from './dynamicBorder'
+import type { ModelInfo } from '../../../application'
+import { DynamicBorder } from '../shared/dynamicBorder'
 
 /** 在配置的模型列表中选择一个当前会话使用的模型。 */
 class ModelSelectorComponent extends Container implements Focusable {

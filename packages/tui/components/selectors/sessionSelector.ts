@@ -7,8 +7,8 @@ import {
   Text
 } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import type { SessionSummary } from '../../application'
-import { DynamicBorder } from './dynamicBorder'
+import type { SessionSummary } from '../../../application'
+import { DynamicBorder } from '../shared/dynamicBorder'
 
 /** 生成 session 选择器的主标题。 */
 function sessionLabel(session: SessionSummary, currentId?: string): string {

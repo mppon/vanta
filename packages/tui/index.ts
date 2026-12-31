@@ -21,11 +21,11 @@ import {
   type VantaApplication
 } from '../application'
 import { MessagesBoard } from './components/chat/MessagesBoard'
-import { PendingQueue } from './components/pendingQueue'
-import { EditorComponent } from './components/chat/editorComponent'
+import { PendingQueue } from './components/input/pendingQueue'
+import { EditorComponent } from './components/input/editorComponent'
 import { Footer } from './components/footer'
-import { PermissionApprovalComponent } from './components/permissionApproval'
-import { SelectorHost } from './components/selectorHost'
+import { PermissionApprovalComponent } from './components/selectors/permissionApproval'
+import { SelectorHost } from './components/selectors/selectorHost'
 import chalk from "chalk";
 import { matchesBinding } from './keybindings'
 import { SlashCommandRegistry } from './commands'

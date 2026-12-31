@@ -7,8 +7,8 @@ import {
   Text
 } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import type { ReasoningEffort } from '../../application'
-import { DynamicBorder } from './dynamicBorder'
+import type { ReasoningEffort } from '../../../application'
+import { DynamicBorder } from '../shared/dynamicBorder'
 
 const EFFORT_DESCRIPTIONS: Record<ReasoningEffort, string> = {
   low: 'Fast, lightweight reasoning',

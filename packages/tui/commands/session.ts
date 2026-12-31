@@ -1,6 +1,6 @@
 import type { Session, SessionSummary } from '../../application'
-import { SessionSelectorComponent } from '../components/sessionSelector'
-import type { SelectorFactory } from '../components/selectorHost'
+import { SessionSelectorComponent } from '../components/selectors/sessionSelector'
+import type { SelectorFactory } from '../components/selectors/selectorHost'
 import type { TuiCommand } from './types'
 
 export interface SessionCommandActions {

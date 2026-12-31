@@ -1,5 +1,5 @@
 import { Box, Markdown } from "@earendil-works/pi-tui";
-import { getMarkdownTheme } from "../theme";
+import { getMarkdownTheme } from "../shared/theme";
 
 class TextBlock extends Box {
   private markdown: Markdown

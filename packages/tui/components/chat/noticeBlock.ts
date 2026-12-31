@@ -5,7 +5,7 @@ import {
   type Component
 } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import { getMarkdownTheme } from '../theme'
+import { getMarkdownTheme } from '../shared/theme'
 
 /** 系统提示使用独立的标签和侧边线，避免与模型回复混淆。 */
 class NoticeBlock implements Component {

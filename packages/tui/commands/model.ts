@@ -1,6 +1,6 @@
 import type { ModelInfo } from '../../application'
-import { ModelSelectorComponent } from '../components/modelSelector'
-import type { SelectorFactory } from '../components/selectorHost'
+import { ModelSelectorComponent } from '../components/selectors/modelSelector'
+import type { SelectorFactory } from '../components/selectors/selectorHost'
 import type { TuiCommand } from './types'
 
 interface ModelCommandActions {

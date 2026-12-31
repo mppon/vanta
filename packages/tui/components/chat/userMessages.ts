@@ -1,5 +1,5 @@
 import { Box, Container, Markdown } from "@earendil-works/pi-tui";
-import { getMarkdownTheme } from "../theme";
+import { getMarkdownTheme } from "../shared/theme";
 import chalk from "chalk";
 import { formatSkillInvocation } from '../../../application'
 

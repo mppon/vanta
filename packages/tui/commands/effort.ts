@@ -1,6 +1,6 @@
 import { REASONING_EFFORTS, type VantaApplication } from '../../application'
-import { EffortSelectorComponent } from '../components/effortSelector'
-import type { SelectorFactory } from '../components/selectorHost'
+import { EffortSelectorComponent } from '../components/selectors/effortSelector'
+import type { SelectorFactory } from '../components/selectors/selectorHost'
 import type { TuiCommand } from './types'
 
 interface EffortCommandActions {

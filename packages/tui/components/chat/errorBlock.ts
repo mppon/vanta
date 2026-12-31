@@ -5,7 +5,7 @@ import {
   type Component
 } from "@earendil-works/pi-tui";
 import chalk from "chalk";
-import { getMarkdownTheme } from "../theme";
+import { getMarkdownTheme } from "../shared/theme";
 
 const PADDING_X = 1
 const ERROR_LABEL = 'Error'
