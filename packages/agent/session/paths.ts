@@ -22,10 +22,10 @@ function projectDirectoryName(cwd: string): string {
   return `${readable}-${hash}`
 }
 
-/** 返回按工作目录隔离的默认会话目录。 */
+/** 返回位于 ~/.vanta/agent 下且按工作目录隔离的默认会话目录。 */
 export function getDefaultSessionDirectory(
   cwd = process.cwd(),
-  agentDirectory = process.env.VANTA_CODING_AGENT_DIR ?? join(homedir(), '.vanta', 'agent')
+  agentDirectory = join(homedir(), '.vanta', 'agent')
 ): string {
   return join(agentDirectory, 'sessions', projectDirectoryName(cwd))
 }

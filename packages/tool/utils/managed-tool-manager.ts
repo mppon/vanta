@@ -68,11 +68,9 @@ const TOOL_CONFIGS: Record<ManagedToolName, ManagedToolConfig> = {
   }
 }
 
-/** 获取 Vanta 管理的二进制文件目录。 */
+/** 获取 ~/.vanta/agent/bin 下的 Vanta 托管工具目录。 */
 export function getManagedToolBinDirectory(): string {
-  const agentDirectory = process.env.VANTA_CODING_AGENT_DIR
-    ?? join(homedir(), '.vanta', 'agent')
-  return join(agentDirectory, 'bin')
+  return join(homedir(), '.vanta', 'agent', 'bin')
 }
 
 /** 判断离线模式是否已通过环境变量启用。 */
