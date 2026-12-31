@@ -11,6 +11,7 @@ import type {
   Session,
   SessionCompactionEntry,
   SessionMessageEntry,
+  SessionPermissionState,
   SessionStatus,
   SessionSummary
 } from './types'
@@ -57,7 +58,13 @@ export class SessionManager {
       await this.catalog.remove(metadata.id).catch(() => {})
       throw error
     }
-    return { metadata, messages: [], history: [], contextMessages: [] }
+    return {
+      metadata,
+      messages: [],
+      history: [],
+      contextMessages: [],
+      permissionState: { grants: [], unknownTools: [] }
+    }
   }
 
   /** 列出当前项目可恢复的 session。 */
@@ -70,7 +77,14 @@ export class SessionManager {
     const metadata = await this.catalog.get(id)
     if (!metadata) throw new Error(`Session not found: ${id}`)
     const snapshot = await this.store.readSnapshot(id)
-    return { metadata, ...snapshot }
+    const permissionState = await this.store.readPermissions(id)
+    return { metadata, ...snapshot, permissionState }
+  }
+
+  /** 保存指定 session 的会话授权状态。 */
+  public async savePermissions(id: string, state: SessionPermissionState): Promise<void> {
+    await this.resumeMetadata(id)
+    await this.store.writePermissions(id, state)
   }
 
   /** 追加消息并更新 session 预览和活跃状态。 */
@@ -131,6 +145,7 @@ export class SessionManager {
         messages: [...source.messages],
         history: source.history.map(entry => ({ ...entry })),
         contextMessages: source.contextMessages.map(message => ({ ...message })),
+        permissionState: { grants: [], unknownTools: [] },
         ...(source.compactionSummary !== undefined
           ? { compactionSummary: source.compactionSummary }
           : {})

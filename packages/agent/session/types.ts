@@ -31,12 +31,24 @@ export interface SessionCompactionEntry {
 
 export type SessionHistoryEntry = SessionMessageEntry | SessionCompactionEntry
 
+export interface SessionPermissionGrant {
+  action: 'read' | 'write'
+  path: string
+  scope: 'exact' | 'subtree'
+}
+
+export interface SessionPermissionState {
+  grants: SessionPermissionGrant[]
+  unknownTools: string[]
+}
+
 export interface Session {
   metadata: SessionSummary
   messages: ConversationMessage[]
   history: SessionHistoryEntry[]
   contextMessages: ConversationMessage[]
   compactionSummary?: string
+  permissionState: SessionPermissionState
 }
 
 export interface NewSessionOptions {

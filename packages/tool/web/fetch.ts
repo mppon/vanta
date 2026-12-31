@@ -1,4 +1,5 @@
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import type { ToolPermissionRequest } from '../../permission'
 import type { WebFetchFormat, WebFetchInput } from './types'
 import { assertDecodableBody, decodeResponseText } from './utils/content'
 import { extractHtml } from './utils/html'
@@ -70,6 +71,11 @@ export class WebFetchTool extends BaseTool<WebFetchInput> {
     this.fetchImpl = options.fetchImpl
     this.lookup = options.lookup ?? defaultWebLookup
     this.proxyConfig = options.proxyConfig
+  }
+
+  /** 网页抓取在两种权限模式下都直接允许。 */
+  getPermissionRequest(_input: WebFetchInput): ToolPermissionRequest {
+    return { kind: 'allow' }
   }
 
   /** 校验参数、抓取目标 URL、提取正文并按字符上限截断输出。 */

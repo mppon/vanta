@@ -4,6 +4,7 @@ import { createModelClient } from '../packages/agent/client'
 import { SessionController, SessionManager } from '../packages/agent/session'
 import { VantaApplication } from '../packages/application'
 import { McpManager } from '../packages/mcp'
+import { PermissionController } from '../packages/permission'
 import { SkillRegistry } from '../packages/skill'
 import {
   ApplyPatchTool,
@@ -80,6 +81,7 @@ export async function createVantaHost(options: CreateVantaHostOptions = {}): Pro
   try {
     const mcpTools = await mcp.start(options.warn)
     const webTools = createWebTools()
+    const permissions = await PermissionController.create(cwd)
     const toolManage = new ToolManage([
       new BashTool({ cwd }),
       new ReadFileTool({ cwd }),
@@ -93,7 +95,7 @@ export async function createVantaHost(options: CreateVantaHostOptions = {}): Pro
       new LoadSkillTool(skills),
       ...mcpTools,
       ...webTools
-    ])
+    ], 4, permissions)
     const systemPrompt = buildSystemPrompt({
       cwd,
       tools: toolManage.getAllToolsDefinition(),
@@ -112,6 +114,7 @@ export async function createVantaHost(options: CreateVantaHostOptions = {}): Pro
       skills,
       mcp,
       sessions: sessionController,
+      permissions,
       shutdown: () => shutdown()
     })
     return { application, cwd, shutdown }

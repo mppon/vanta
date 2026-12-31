@@ -40,6 +40,11 @@ export function transcriptPath(rootDirectory: string, id: string): string {
   return join(rootDirectory, `${id}.jsonl`)
 }
 
+/** 生成 session 权限状态文件路径。 */
+export function permissionsPath(rootDirectory: string, id: string): string {
+  return join(rootDirectory, `${id}.permissions.json`)
+}
+
 /** 校验 session id，阻止路径穿越和无效文件名。 */
 export function assertSessionId(id: string): void {
   if (!SESSION_ID_PATTERN.test(id)) throw new Error(`Invalid session id: ${id}`)

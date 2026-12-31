@@ -1,5 +1,6 @@
 import type { CompatibilityCallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { BaseTool, type ToolExecutionContext, type ToolImage, type ToolResult } from '../base'
+import type { ToolPermissionRequest } from '../../permission'
 import { assertImageSize } from '../../utils/image'
 import { DEFAULT_MAX_BYTES, truncateHead } from '../utils/truncate'
 
@@ -101,6 +102,11 @@ export class McpTool extends BaseTool<Record<string, unknown>> {
       description: options.description,
       input_schema: options.inputSchema
     }
+  }
+
+  /** MCP 工具在两种权限模式下都直接允许。 */
+  getPermissionRequest(_input: Record<string, unknown>): ToolPermissionRequest {
+    return { kind: 'allow' }
   }
 
   /** 通过所属连接调用远程工具并转换结果。 */

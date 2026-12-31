@@ -21,6 +21,11 @@ import type {
   SessionSummary
 } from '../agent/session'
 import type { McpManager, McpServerStatus } from '../mcp'
+import type {
+  PermissionApprovalHandler,
+  PermissionController,
+  PermissionMode
+} from '../permission'
 import type { SkillInfo, SkillRegistry } from '../skill'
 import { expandSkillInvocation } from '../skill/invocation'
 
@@ -41,7 +46,8 @@ export type {
   SkillInfo,
   ToolCallEvent,
   ToolStartEvent,
-  UserMessage
+  UserMessage,
+  PermissionMode
 }
 
 export interface ModelInfo {
@@ -104,6 +110,7 @@ export interface VantaApplicationOptions {
   skills: SkillRegistry
   mcp: McpManager
   sessions: SessionController
+  permissions: PermissionController
   shutdown: () => void | Promise<void>
 }
 
@@ -116,6 +123,7 @@ export class VantaApplication {
   private readonly skills: SkillRegistry
   private readonly mcp: McpManager
   private readonly sessions: SessionController
+  private readonly permissions: PermissionController
   private readonly shutdownRuntime: () => void | Promise<void>
   private readonly listeners = new Set<ApplicationListener>()
   private pendingSkillLoad?: AbortController
@@ -129,6 +137,8 @@ export class VantaApplication {
     this.skills = options.skills
     this.mcp = options.mcp
     this.sessions = options.sessions
+    this.permissions = options.permissions
+    this.permissions.setSessionStateWriter(state => this.sessions.savePermissionState(state))
     this.shutdownRuntime = options.shutdown
     this.modelOptions = options.models.map(model => ({
       id: model.id,
@@ -301,6 +311,22 @@ export class VantaApplication {
     this.agent.setReasoningEffort(effort)
   }
 
+  /** 返回当前会话的权限模式。 */
+  public getPermissionMode(): PermissionMode {
+    return this.permissions.getMode()
+  }
+
+  /** 校验空闲状态后切换当前会话权限模式。 */
+  public setPermissionMode(mode: PermissionMode): void {
+    if (this.agent.isRunning) throw new Error('Cannot change permissions while the agent is running.')
+    this.permissions.setMode(mode)
+  }
+
+  /** 注册或清除 TUI 提供的权限审批处理函数。 */
+  public setApprovalHandler(handler?: PermissionApprovalHandler): void {
+    this.permissions.setApprovalHandler(handler)
+  }
+
   /** 返回已发现的 Skill 元数据。 */
   public listSkills(): readonly SkillInfo[] {
     return this.skills.list()
@@ -330,6 +356,7 @@ export class VantaApplication {
   public async createSession(): Promise<Session> {
     this.assertSessionChangeAllowed()
     const session = await this.sessions.create()
+    this.permissions.resetSession()
     this.notifySessionChanged(session)
     return session
   }
@@ -338,6 +365,8 @@ export class VantaApplication {
   public async resumeSession(id: string): Promise<Session> {
     this.assertSessionChangeAllowed()
     const session = await this.sessions.resume(id)
+    this.permissions.resetSession()
+    this.permissions.restoreSessionState(session.permissionState)
     this.notifySessionChanged(session)
     return session
   }
@@ -346,6 +375,7 @@ export class VantaApplication {
   public async forkSession(id?: string): Promise<Session> {
     this.assertSessionChangeAllowed()
     const session = await this.sessions.fork(id)
+    this.permissions.resetSession()
     this.notifySessionChanged(session)
     return session
   }
@@ -354,7 +384,10 @@ export class VantaApplication {
   public async deleteSession(id: string): Promise<Session | undefined> {
     if (id === this.sessions.currentId()) this.assertSessionChangeAllowed()
     const replacement = await this.sessions.remove(id)
-    if (replacement) this.notifySessionChanged(replacement)
+    if (replacement) {
+      this.permissions.resetSession()
+      this.notifySessionChanged(replacement)
+    }
     return replacement
   }
 

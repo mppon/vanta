@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import type { ToolPermissionRequest } from '../../permission'
 import { ensureFd } from '../utils/managed-tool-manager'
 import { assertIntegerAtLeast } from '../utils/number-validation'
 import { pathExists, resolveToCwd } from '../utils/path-utils'
@@ -94,6 +95,19 @@ export class FindTool extends BaseTool<FindInput> {
     super()
     this.cwd = options.cwd ?? process.cwd()
     this.customOperations = options.operations
+  }
+
+  /** 将搜索目录转换为权限检查资源。 */
+  getPermissionRequest(input: FindInput): ToolPermissionRequest {
+    return {
+      kind: 'resources',
+      action: 'read',
+      resources: [{
+        path: resolveToCwd(input.path || '.', this.cwd),
+        action: 'read',
+        scope: 'subtree'
+      }]
+    }
   }
 
   execute(input: FindInput, context: ToolExecutionContext = {}): Promise<ToolResult> {

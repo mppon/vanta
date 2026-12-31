@@ -1,6 +1,7 @@
 import { mkdir as fsMkdir, writeFile as fsWriteFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import type { ToolPermissionRequest } from '../../permission'
 import { withFileMutationQueue } from '../utils/file-mutation-queue'
 import { resolveToCwd } from '../utils/path-utils'
 
@@ -56,6 +57,19 @@ export class WriteFileTool extends BaseTool<WriteFileInput> {
     super()
     this.cwd = options.cwd ?? process.cwd()
     this.operations = options.operations ?? defaultWriteOperations
+  }
+
+  /** 将写入目标路径转换为权限检查资源。 */
+  getPermissionRequest(input: WriteFileInput): ToolPermissionRequest {
+    return {
+      kind: 'resources',
+      action: 'write',
+      resources: [{
+        path: resolveToCwd(input.path, this.cwd),
+        action: 'write',
+        scope: 'exact'
+      }]
+    }
   }
 
   async execute(

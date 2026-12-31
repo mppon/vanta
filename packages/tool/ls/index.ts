@@ -1,6 +1,7 @@
 import { readdir as fsReaddir, stat as fsStat } from 'node:fs/promises'
 import path from 'node:path'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import type { ToolPermissionRequest } from '../../permission'
 import { assertIntegerAtLeast } from '../utils/number-validation'
 import { pathExists, resolveToCwd } from '../utils/path-utils'
 import {
@@ -70,6 +71,19 @@ export class LsTool extends BaseTool<LsInput> {
     super()
     this.cwd = options.cwd ?? process.cwd()
     this.operations = options.operations ?? defaultLsOperations
+  }
+
+  /** 将目录列出路径转换为权限检查资源。 */
+  getPermissionRequest(input: LsInput): ToolPermissionRequest {
+    return {
+      kind: 'resources',
+      action: 'read',
+      resources: [{
+        path: resolveToCwd(input.path || '.', this.cwd),
+        action: 'read',
+        scope: 'subtree'
+      }]
+    }
   }
 
   execute(input: LsInput, context: ToolExecutionContext = {}): Promise<ToolResult> {

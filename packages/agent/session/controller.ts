@@ -7,6 +7,7 @@ import type {
   Session,
   SessionCompactionEntry,
   SessionMessageEntry,
+  SessionPermissionState,
   SessionSummary
 } from './types'
 
@@ -48,6 +49,13 @@ export class SessionController {
   /** 列出当前项目可恢复的 session。 */
   public async list(): Promise<SessionSummary[]> {
     return await this.manager.list()
+  }
+
+  /** 将当前 session 的权限状态写入持久化存储。 */
+  public async savePermissionState(state: SessionPermissionState): Promise<void> {
+    const id = this.currentId()
+    if (!id) throw new Error('No active session to persist permissions for.')
+    await this.manager.savePermissions(id, state)
   }
 
   /** 确保当前有已激活 session；首次发送消息前按需创建。 */

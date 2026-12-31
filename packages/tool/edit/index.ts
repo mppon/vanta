@@ -1,6 +1,7 @@
 import { constants } from 'node:fs'
 import { access as fsAccess, readFile as fsReadFile, writeFile as fsWriteFile } from 'node:fs/promises'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import type { ToolPermissionRequest } from '../../permission'
 import {
   applyEditsToNormalizedContent,
   detectLineEnding,
@@ -137,6 +138,19 @@ export class EditFileTool extends BaseTool<EditFileInput> {
     super()
     this.cwd = options.cwd ?? process.cwd()
     this.operations = options.operations ?? defaultEditOperations
+  }
+
+  /** 将编辑目标路径转换为权限检查资源。 */
+  getPermissionRequest(input: EditFileInput): ToolPermissionRequest {
+    return {
+      kind: 'resources',
+      action: 'write',
+      resources: [{
+        path: resolveToCwd(input.path, this.cwd),
+        action: 'write',
+        scope: 'exact'
+      }]
+    }
   }
 
   async execute(

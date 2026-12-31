@@ -1,6 +1,7 @@
 import { constants } from 'node:fs'
 import { access as fsAccess, readFile as fsReadFile } from 'node:fs/promises'
 import { resolveReadPathAsync } from '../utils/path-utils'
+import type { ToolPermissionRequest } from '../../permission'
 import { assertImageSize } from '../../utils/image'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
 
@@ -50,6 +51,19 @@ export class ReadImageTool extends BaseTool<ReadImageInput> {
     super()
     this.cwd = options.cwd ?? process.cwd()
     this.operations = options.operations ?? defaultReadImageOperations
+  }
+
+  /** 将图片读取路径转换为权限检查资源。 */
+  async getPermissionRequest(input: ReadImageInput): Promise<ToolPermissionRequest> {
+    return {
+      kind: 'resources',
+      action: 'read',
+      resources: [{
+        path: await resolveReadPathAsync(input.path, this.cwd),
+        action: 'read',
+        scope: 'exact'
+      }]
+    }
   }
 
   /** 检查取消状态、读取图片并构造统一工具结果。 */

@@ -1,5 +1,6 @@
 import type { SkillRegistry } from '../../skill'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import type { ToolPermissionRequest } from '../../permission'
 
 export class LoadSkillTool extends BaseTool<{ name: string }> {
   readonly displayName = 'Load skill'
@@ -20,6 +21,11 @@ export class LoadSkillTool extends BaseTool<{ name: string }> {
 
   constructor(private readonly registry: SkillRegistry) {
     super()
+  }
+
+  /** 加载 Skill 说明在两种权限模式下都直接允许。 */
+  getPermissionRequest(_input: { name: string }): ToolPermissionRequest {
+    return { kind: 'allow' }
   }
 
   async execute(input: { name: string }, context: ToolExecutionContext = {}): Promise<ToolResult> {

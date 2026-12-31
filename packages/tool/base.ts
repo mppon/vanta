@@ -1,3 +1,5 @@
+import type { ToolPermissionRequest } from '../permission'
+
 export interface ToolImage {
   data: string;
   mimeType: string;
@@ -31,5 +33,13 @@ export abstract class BaseTool<TInput = unknown> {
     input: TInput,
     context?: ToolExecutionContext
   ): Promise<ToolResult>;
+
+  /** 返回工具调用的权限需求，未知工具默认需要审批。 */
+  getPermissionRequest(_input: TInput): ToolPermissionRequest | Promise<ToolPermissionRequest> {
+    return {
+      kind: 'ask',
+      reason: 'Unknown tool requires approval in workspace mode.'
+    }
+  }
 
 }

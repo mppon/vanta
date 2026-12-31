@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access as fsAccess } from 'node:fs/promises'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import type { ToolPermissionRequest } from '../../permission'
 import { waitForChildProcess } from '../utils/child-process'
 import { OutputAccumulator, type OutputSnapshot } from '../utils/output-accumulator'
 import {
@@ -221,6 +222,11 @@ export class BashTool extends BaseTool<BashInput> {
       ?? createLocalBashOperations({ shellPath: options.shellPath })
     this.commandPrefix = options.commandPrefix
     this.spawnHook = options.spawnHook
+  }
+
+  /** 当前版本按用户要求默认允许 Bash 命令，不触发审批。 */
+  getPermissionRequest(_input: BashInput): ToolPermissionRequest {
+    return { kind: 'allow' }
   }
 
   async execute(

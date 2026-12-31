@@ -1,4 +1,5 @@
 import { BaseTool, type ToolExecutionContext, type ToolImage, type ToolResult } from "./base"
+import type { PermissionProvider, PermissionAuthorizationResult, ToolPermissionRequest } from '../permission'
 import { ApplyPatchTool } from './apply-patch'
 import { BashTool } from './bash'
 import { EditFileTool } from './edit'
@@ -33,8 +34,10 @@ class ToolManage {
   private activeExecutions = 0
   private readonly waiters: Array<() => void> = []
   private readonly maxConcurrency: number
+  private readonly permissions?: PermissionProvider
 
-  constructor(tools: Array<BaseTool>, maxConcurrency = 4) {
+  /** 保存工具列表、并发上限和可选的权限检查器。 */
+  constructor(tools: Array<BaseTool>, maxConcurrency = 4, permissions?: PermissionProvider) {
     if (!Number.isInteger(maxConcurrency) || maxConcurrency < 1) {
       throw new Error('maxConcurrency must be a positive integer.')
     }
@@ -44,6 +47,7 @@ class ToolManage {
       Schema.Compile(tool.definition.input_schema)
     ]))
     this.maxConcurrency = maxConcurrency
+    this.permissions = permissions
   }
 
   public async execute(
@@ -64,6 +68,13 @@ class ToolManage {
   ): Promise<ToolResult> {
     const release = await this.acquire(context.signal)
     try {
+      const permission = await this.authorizeTool(tool, args, context)
+      if (!permission.allowed) {
+        return {
+          success: false,
+          content: permission.message ?? 'Permission denied.'
+        }
+      }
       return await tool.execute(args, context)
     } catch (error) {
       return {
@@ -73,6 +84,36 @@ class ToolManage {
     } finally {
       release()
     }
+  }
+
+  /** 在执行工具前读取权限需求，并交给权限控制器决定是否放行。 */
+  private async authorizeTool(
+    tool: BaseTool,
+    args: unknown,
+    context: ToolExecutionContext
+  ): Promise<PermissionAuthorizationResult> {
+    if (!this.permissions) {
+      return {
+        allowed: false,
+        message: 'Permission denied: no permission provider is available.'
+      }
+    }
+
+    let request: ToolPermissionRequest
+    try {
+      request = await tool.getPermissionRequest(args)
+    } catch (error) {
+      return {
+        allowed: false,
+        message: error instanceof Error ? error.message : String(error)
+      }
+    }
+    return await this.permissions.authorize({
+      toolName: tool.definition.name,
+      displayName: tool.displayName,
+      request,
+      ...context.signal ? { signal: context.signal } : {}
+    })
   }
 
   /** 解析模型参数并按工具定义中的 JSON Schema 校验。 */

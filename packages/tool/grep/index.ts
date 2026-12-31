@@ -3,6 +3,7 @@ import { readFile as fsReadFile, stat as fsStat } from 'node:fs/promises'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import type { ToolPermissionRequest } from '../../permission'
 import { resolveToCwd } from '../utils/path-utils'
 import { ensureRipgrep } from '../utils/managed-tool-manager'
 import { assertIntegerAtLeast } from '../utils/number-validation'
@@ -111,6 +112,19 @@ export class GrepTool extends BaseTool<GrepInput> {
     super()
     this.cwd = options.cwd ?? process.cwd()
     this.customOperations = options.operations
+  }
+
+  /** 将搜索路径转换为权限检查资源。 */
+  getPermissionRequest(input: GrepInput): ToolPermissionRequest {
+    return {
+      kind: 'resources',
+      action: 'read',
+      resources: [{
+        path: resolveToCwd(input.path || '.', this.cwd),
+        action: 'read',
+        scope: 'subtree'
+      }]
+    }
   }
 
   execute(input: GrepInput, context: ToolExecutionContext = {}): Promise<ToolResult> {

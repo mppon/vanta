@@ -1,6 +1,7 @@
 import { constants } from 'node:fs'
 import { access as fsAccess, readFile as fsReadFile } from 'node:fs/promises'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import type { ToolPermissionRequest } from '../../permission'
 import { assertIntegerAtLeast } from '../utils/number-validation'
 import { resolveReadPathAsync } from '../utils/path-utils'
 import {
@@ -75,6 +76,19 @@ export class ReadFileTool extends BaseTool<ReadFileInput> {
     super()
     this.cwd = options.cwd ?? process.cwd()
     this.operations = options.operations ?? defaultReadOperations
+  }
+
+  /** 将文件读取路径转换为权限检查资源。 */
+  async getPermissionRequest(input: ReadFileInput): Promise<ToolPermissionRequest> {
+    return {
+      kind: 'resources',
+      action: 'read',
+      resources: [{
+        path: await resolveReadPathAsync(input.path, this.cwd),
+        action: 'read',
+        scope: 'exact'
+      }]
+    }
   }
 
   execute(input: ReadFileInput, context: ToolExecutionContext = {}): Promise<ToolResult> {

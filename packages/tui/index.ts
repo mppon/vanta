@@ -24,6 +24,7 @@ import { MessagesBoard } from './components/chat/MessagesBoard'
 import { PendingQueue } from './components/pendingQueue'
 import { EditorComponent } from './components/chat/editorComponent'
 import { Footer } from './components/footer'
+import { PermissionApprovalComponent } from './components/permissionApproval'
 import { SelectorHost } from './components/selectorHost'
 import chalk from "chalk";
 import { matchesBinding } from './keybindings'
@@ -33,14 +34,26 @@ import { createCompactCommand } from './commands/compact'
 import { createModelCommand } from './commands/model'
 import { createSessionCommands } from './commands/session'
 import { createMcpCommands } from './commands/mcp'
+import { createPermissionsCommand } from './commands/permissions'
 import { createSkillCompletions } from './commands/skill'
 import { parseSubmission } from './commands/parse'
 import { isImageTooLargeError } from '../utils/image'
 import { readClipboardContent } from './image-clipboard'
+import type {
+  PermissionApprovalChoice,
+  PermissionApprovalRequest
+} from '../permission'
 
 interface PendingImage {
   marker: string
   image: ImageContentBlock
+}
+
+interface PendingPermissionApproval {
+  request: PermissionApprovalRequest
+  resolve: (choice: PermissionApprovalChoice) => void
+  settled: boolean
+  abortListener?: () => void
 }
 
 class VantaUI {
@@ -59,6 +72,8 @@ class VantaUI {
   private unsubscribeApplication?: () => void
   private readonly pendingImages: PendingImage[] = []
   private nextImageNumber = 1
+  private pendingApprovals: PendingPermissionApproval[] = []
+  private activeApproval?: PendingPermissionApproval
 
   /** 初始化 TUI、命令和应用事件订阅。 */
   constructor(application: VantaApplication) {
@@ -102,6 +117,13 @@ class VantaUI {
           this.tui.requestRender()
         }
       }),
+      createPermissionsCommand({
+        currentMode: () => application.getPermissionMode(),
+        setMode: mode => application.setPermissionMode(mode),
+        showSelector: create => this.selectorHost.show(create),
+        showStatus: content => this.msgboard.appendMessages({ role: 'notice', content }),
+        requestRender: () => this.tui.requestRender()
+      }),
       ...createMcpCommands({
         statuses: application.getMcpStatuses(),
         showStatus: content => this.msgboard.appendMessages({ role: 'notice', content })
@@ -123,6 +145,7 @@ class VantaUI {
     )
     this.selectorHost = new SelectorHost(this.tui, this.editor)
     this.footer = new Footer(application, process.cwd(), () => this.tui.requestRender())
+    this.application.setApprovalHandler(request => this.requestPermissionApproval(request))
     const controls = new Container()
     this.topGap = new Spacer(1)
     controls.addChild(this.topGap)
@@ -298,7 +321,121 @@ class VantaUI {
 
   /** Agent 回合结束后移除底部 loader。 */
   private onRunFinished() {
+    this.clearPermissionApprovals()
     this.hideLoader()
+  }
+
+  /** 将工具权限审批请求加入队列，并等待用户选择三个英文选项之一。 */
+  private requestPermissionApproval(request: PermissionApprovalRequest): Promise<PermissionApprovalChoice> {
+    return new Promise(resolve => {
+      const entry: PendingPermissionApproval = {
+        request,
+        resolve,
+        settled: false
+      }
+      const onAbort = (): void => this.cancelPermissionApproval(entry)
+      entry.abortListener = onAbort
+      request.signal?.addEventListener('abort', onAbort, { once: true })
+      if (request.signal?.aborted) {
+        entry.settled = true
+        request.signal.removeEventListener('abort', onAbort)
+        resolve('deny')
+        return
+      }
+      this.pendingApprovals.push(entry)
+      this.showNextPermissionApproval()
+    })
+  }
+
+  /** 按顺序展示下一条尚未处理的权限审批请求。 */
+  private showNextPermissionApproval(): void {
+    if (this.activeApproval) return
+    const next = this.pendingApprovals.shift()
+    if (!next) return
+    if (next.settled) {
+      this.showNextPermissionApproval()
+      return
+    }
+
+    this.activeApproval = next
+    this.showLoader('Waiting for approval...')
+    this.selectorHost.show(done => {
+      const selector = new PermissionApprovalComponent(
+        next.request,
+        choice => this.completePermissionApproval(next, choice, done),
+        () => this.completePermissionApproval(next, 'deny', done)
+      )
+      return { component: selector, focus: selector }
+    })
+  }
+
+  /** 结算当前审批，恢复 loader 并继续展示下一条审批。 */
+  private completePermissionApproval(
+    entry: PendingPermissionApproval,
+    choice: PermissionApprovalChoice,
+    done: () => void
+  ): void {
+    if (!entry.settled) {
+      entry.settled = true
+      if (entry.abortListener) {
+        entry.request.signal?.removeEventListener('abort', entry.abortListener)
+      }
+      entry.resolve(choice)
+    }
+    if (this.activeApproval === entry) this.activeApproval = undefined
+    done()
+    if (this.pendingApprovals.length > 0) {
+      this.showNextPermissionApproval()
+      return
+    }
+    if (this.application.isRunning) {
+      this.showLoader(`${entry.request.displayName}...`)
+    } else {
+      this.hideLoader()
+    }
+  }
+
+  /** 在工具调用取消时移除对应审批并失败关闭。 */
+  private cancelPermissionApproval(entry: PendingPermissionApproval): void {
+    if (entry.settled) return
+    entry.settled = true
+    if (entry.abortListener) {
+      entry.request.signal?.removeEventListener('abort', entry.abortListener)
+    }
+    const index = this.pendingApprovals.indexOf(entry)
+    if (index >= 0) this.pendingApprovals.splice(index, 1)
+    entry.resolve('deny')
+
+    if (this.activeApproval !== entry) return
+    this.activeApproval = undefined
+    this.selectorHost.close()
+    if (this.pendingApprovals.length > 0) {
+      this.showNextPermissionApproval()
+    } else if (this.application.isRunning) {
+      this.showLoader(`${entry.request.displayName}...`)
+    } else {
+      this.hideLoader()
+    }
+  }
+
+  /** 清除所有尚未结算的审批请求，用于回合结束或异常退出。 */
+  private clearPermissionApprovals(): void {
+    const hadActive = Boolean(this.activeApproval)
+    const entries = [
+      ...this.activeApproval ? [this.activeApproval] : [],
+      ...this.pendingApprovals
+    ]
+    this.activeApproval = undefined
+    this.pendingApprovals = []
+    for (const entry of entries) {
+      if (entry.settled) continue
+      entry.settled = true
+      if (entry.abortListener) {
+        entry.request.signal?.removeEventListener('abort', entry.abortListener)
+      }
+      entry.resolve('deny')
+    }
+    if (hadActive) this.selectorHost.close()
   }
 
   /** 切换可见历史并显示当前 session 状态。 */

@@ -6,6 +6,7 @@ import {
 } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { BaseTool, type ToolExecutionContext, type ToolResult } from '../base'
+import type { ToolPermissionRequest } from '../../permission'
 import {
   generateDiffString,
   generateUnifiedPatch,
@@ -161,6 +162,30 @@ export class ApplyPatchTool extends BaseTool<ApplyPatchInput> {
     super()
     this.cwd = options.cwd ?? process.cwd()
     this.operations = options.operations ?? defaultApplyPatchOperations
+  }
+
+  /** 解析补丁涉及的全部文件并转换为写入权限资源。 */
+  getPermissionRequest(input: ApplyPatchInput): ToolPermissionRequest {
+    try {
+      const resources = []
+      for (const operation of parsePatch(input.patch)) {
+        resources.push({
+          path: resolveToCwd(operation.path, this.cwd),
+          action: 'write' as const,
+          scope: 'exact' as const
+        })
+        if (operation.type === 'update' && operation.moveTo) {
+          resources.push({
+            path: resolveToCwd(operation.moveTo, this.cwd),
+            action: 'write' as const,
+            scope: 'exact' as const
+          })
+        }
+      }
+      return { kind: 'resources', action: 'write', resources }
+    } catch {
+      return { kind: 'resources', action: 'write', resources: [] }
+    }
   }
 
   /** 解析并校验补丁，按文件加锁后原子化地应用全部变更。 */

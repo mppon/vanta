@@ -36,6 +36,13 @@ class SelectorHost extends Container {
     this.tui.requestRender()
   }
 
+  /** 关闭当前选择器并恢复编辑器，用于审批被取消等外部关闭场景。 */
+  public close(): void {
+    if (!this.activeSelectorToken) return
+    this.activeSelectorToken = undefined
+    this.restoreEditor()
+  }
+
   /** 恢复编辑器内容和输入焦点。 */
   private restoreEditor(): void {
     this.clear()
