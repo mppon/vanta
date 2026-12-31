@@ -113,6 +113,7 @@ export class PermissionController implements PermissionProvider {
   private readonly unknownToolGrants = new Set<string>()
   private approvalHandler?: PermissionApprovalHandler
   private sessionStateWriter?: PermissionSessionStateWriter
+  private authorizationQueue: Promise<void> = Promise.resolve()
 
   /** 保存规范化后的工作区根目录。 */
   private constructor(private readonly workspaceRoot: string) {
@@ -171,82 +172,144 @@ export class PermissionController implements PermissionProvider {
     this.unknownToolGrants.clear()
   }
 
-  /** 判断工具调用是否允许，并在需要时向用户发起审批。 */
+  /** 判断工具调用是否允许，并串行执行需要审批的授权流程。 */
   public async authorize(request: PermissionAuthorizationRequest): Promise<PermissionAuthorizationResult> {
-    if (this.mode === 'full' || request.request.kind === 'allow') return { allowed: true }
+    if (this.mode === 'full') return { allowed: true }
+    const toolRequest = request.request
+    if (toolRequest.kind === 'allow') return { allowed: true }
 
-    if (request.request.kind === 'ask') {
+    if (toolRequest.kind === 'ask') {
       if (this.unknownToolGrants.has(request.toolName)) return { allowed: true }
-      const outcome = await this.askAndMaybeGrant(request, {
-        action: 'unknown',
-        paths: [],
-        reason: request.request.reason ?? 'Tool requires approval in workspace mode.'
-      })
-      if (outcome.allowed && outcome.grantSession) {
-        this.unknownToolGrants.add(request.toolName)
-        try {
-          await this.persistSessionState()
-        } catch (error) {
-          this.unknownToolGrants.delete(request.toolName)
-          throw error
-        }
-      }
-      return {
-        allowed: outcome.allowed,
-        ...outcome.message ? { message: outcome.message } : {}
-      }
+      return await this.runAuthorizationExclusive<PermissionAuthorizationResult>(
+        request.signal,
+        async () => {
+          if (this.mode === 'full' || this.unknownToolGrants.has(request.toolName)) {
+            return { allowed: true }
+          }
+          const outcome = await this.askAndMaybeGrant(request, {
+            action: 'unknown',
+            paths: [],
+            reason: toolRequest.reason ?? 'Tool requires approval in workspace mode.'
+          })
+          if (!outcome.allowed) return outcome
+          if (outcome.grantSession) {
+            const nextState = this.getSessionState()
+            if (!nextState.unknownTools.includes(request.toolName)) {
+              nextState.unknownTools.push(request.toolName)
+            }
+            await this.commitSessionState(nextState)
+          }
+          return { allowed: true }
+        },
+        () => ({
+          allowed: false,
+          message: `Permission denied for tool ${request.displayName}.`
+        })
+      )
     }
 
-    const resources = await Promise.all(request.request.resources.map(async resource => ({
+    const resources = await Promise.all(toolRequest.resources.map(async resource => ({
       ...resource,
       path: await canonicalizePath(resource.path)
     })))
-    const uncovered = resources.filter(resource =>
+    const initiallyUncovered = resources.filter(resource =>
       !isPathInside(this.workspaceRoot, resource.path) && !this.hasGrant(resource)
     )
 
-    if (uncovered.length === 0) return { allowed: true }
+    if (initiallyUncovered.length === 0) return { allowed: true }
 
-    const paths = [...new Set(uncovered.map(resource => resource.path))]
-    const reason = request.request.reason
-      ?? (request.request.action === 'read'
+    const reason = toolRequest.reason
+      ?? (toolRequest.action === 'read'
         ? 'Read outside the workspace.'
         : 'Write outside the workspace.')
-    const outcome = await this.askAndMaybeGrant(request, {
-      action: request.request.action,
-      paths,
-      reason
-    })
-    if (!outcome.allowed) return outcome
+    return await this.runAuthorizationExclusive<PermissionAuthorizationResult>(
+      request.signal,
+      async () => {
+        if (this.mode === 'full') return { allowed: true }
+        const uncovered = resources.filter(resource =>
+          !isPathInside(this.workspaceRoot, resource.path) && !this.hasGrant(resource)
+        )
+        if (uncovered.length === 0) return { allowed: true }
 
-    if (outcome.grantSession) {
-      const added: PermissionSessionGrant[] = []
-      for (const resource of uncovered) {
-        const grant: PermissionSessionGrant = {
-          action: resource.action,
-          path: resource.path,
-          scope: resource.scope
+        const paths = [...new Set(uncovered.map(resource => resource.path))]
+        const outcome = await this.askAndMaybeGrant(request, {
+          action: toolRequest.action,
+          paths,
+          reason
+        })
+        if (!outcome.allowed) return outcome
+
+        if (outcome.grantSession) {
+          const nextState = this.getSessionState()
+          for (const resource of uncovered) {
+            if (this.isCoveredByGrants(resource, nextState.grants)) continue
+            nextState.grants.push({
+              action: resource.action,
+              path: resource.path,
+              scope: resource.scope
+            })
+          }
+          await this.commitSessionState(nextState)
         }
-        this.sessionGrants.push(grant)
-        added.push(grant)
-      }
-      try {
-        await this.persistSessionState()
-      } catch (error) {
-        for (const grant of added) {
-          const index = this.sessionGrants.indexOf(grant)
-          if (index >= 0) this.sessionGrants.splice(index, 1)
+        return { allowed: true }
+      },
+      () => {
+        const paths = [...new Set(initiallyUncovered.map(resource => resource.path))]
+        return {
+          allowed: false,
+          message: `Permission denied for ${toolRequest.action} access: ${paths.join(', ')}`
         }
-        throw error
       }
-    }
-    return { allowed: true }
+    )
   }
 
-  /** 将当前会话授权写入 session 存储，并在没有 writer 时跳过。 */
-  private async persistSessionState(): Promise<void> {
-    if (!this.sessionStateWriter) return
-    await this.sessionStateWriter(this.getSessionState())
+  /** 串行执行需要审批的授权流程，并在排队取消时立即失败关闭。 */
+  private async runAuthorizationExclusive<T>(
+    signal: AbortSignal | undefined,
+    task: () => Promise<T>,
+    getAbortedResult: () => T
+  ): Promise<T> {
+    if (signal?.aborted) return getAbortedResult()
+
+    const previous = this.authorizationQueue
+    let release!: () => void
+    const current = new Promise<void>(resolve => {
+      release = resolve
+    })
+    this.authorizationQueue = previous.then(() => current, () => current)
+    let acquired = false
+    return await new Promise<T>((resolve, reject) => {
+      const onAbort = (): void => {
+        if (!acquired) resolve(getAbortedResult())
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
+      void previous.then(async () => {
+        acquired = true
+        signal?.removeEventListener('abort', onAbort)
+        try {
+          if (signal?.aborted) {
+            resolve(getAbortedResult())
+            return
+          }
+          resolve(await task())
+        } catch (error) {
+          reject(error)
+        } finally {
+          release()
+        }
+      })
+    })
+  }
+
+  /** 先持久化新的会话权限状态，成功后再替换内存状态。 */
+  private async commitSessionState(nextState: PermissionSessionState): Promise<void> {
+    if (this.sessionStateWriter) {
+      await this.sessionStateWriter({
+        grants: nextState.grants.map(grant => ({ ...grant })),
+        unknownTools: [...nextState.unknownTools]
+      })
+    }
+    this.restoreSessionState(nextState)
   }
 
   /** 发起一次审批，并在用户选择会话授权时返回需要记录的标记。 */
@@ -309,14 +372,25 @@ export class PermissionController implements PermissionProvider {
     })
   }
 
+  /** 判断单条会话授权是否覆盖目标资源。 */
+  private matchesGrant(grant: PermissionSessionGrant, resource: PermissionResource): boolean {
+    if (grant.action !== resource.action) return false
+    if (grant.scope === 'exact') {
+      return resource.scope === 'exact' && grant.path === resource.path
+    }
+    return isPathInside(grant.path, resource.path)
+  }
+
+  /** 判断授权列表是否已经覆盖目标资源。 */
+  private isCoveredByGrants(
+    resource: PermissionResource,
+    grants: readonly PermissionSessionGrant[]
+  ): boolean {
+    return grants.some(grant => this.matchesGrant(grant, resource))
+  }
+
   /** 判断已有会话授权是否覆盖目标资源。 */
   private hasGrant(resource: PermissionResource): boolean {
-    return this.sessionGrants.some(grant => {
-      if (grant.action !== resource.action) return false
-      if (grant.scope === 'exact') {
-        return resource.scope === 'exact' && grant.path === resource.path
-      }
-      return isPathInside(grant.path, resource.path)
-    })
+    return this.isCoveredByGrants(resource, this.sessionGrants)
   }
 }
