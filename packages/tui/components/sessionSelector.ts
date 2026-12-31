@@ -7,7 +7,7 @@ import {
   Text
 } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import type { SessionSummary } from '../application'
+import type { SessionSummary } from '../../application'
 import { DynamicBorder } from './dynamicBorder'
 
 /** 生成 session 选择器的主标题。 */

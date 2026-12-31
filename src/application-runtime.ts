@@ -20,7 +20,7 @@ import { McpManager } from '../packages/mcp'
 import { ModelConfigStore } from './config/models'
 import { buildSystemPrompt } from './prompt'
 import { SessionController, SessionManager } from '../packages/agent/session'
-import { createTuiApplication } from './tui-application'
+import { VantaApplication } from '../packages/application'
 
 export interface ApplicationRuntimeOptions {
   modelConfig?: ModelConfigStore
@@ -89,7 +89,7 @@ export class ApplicationRuntime {
       })
       this.sessionController = new SessionController(this.sessions, this.agent)
 
-      const application = createTuiApplication({
+      const application = new VantaApplication({
         agent: this.agent,
         models,
         saveModelSelection: id => this.modelConfig.select(id),

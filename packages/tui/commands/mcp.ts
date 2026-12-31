@@ -1,4 +1,4 @@
-import type { McpServerStatus } from '../application'
+import type { McpServerStatus } from '../../application'
 import type { TuiCommand } from './types'
 
 interface McpCommandActions {

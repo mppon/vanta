@@ -1,10 +1,10 @@
-import { REASONING_EFFORTS, type TuiApplication } from '../application'
+import { REASONING_EFFORTS, type VantaApplication } from '../../application'
 import { EffortSelectorComponent } from '../components/effortSelector'
 import type { SelectorFactory } from '../components/selectorHost'
 import type { TuiCommand } from './types'
 
 interface EffortCommandActions {
-  application: Pick<TuiApplication, 'getModelSettings' | 'setReasoningEffort'>
+  application: Pick<VantaApplication, 'getModelSettings' | 'setReasoningEffort'>
   showSelector(create: SelectorFactory): void
 }
 

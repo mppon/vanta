@@ -1,13 +1,14 @@
 import { truncateToWidth, visibleWidth, type Component } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import type { TuiApplication } from '../../application'
+import type { VantaApplication } from '../../../application'
 import { GitBranchWatcher } from './utils'
 
 class Footer implements Component {
   private branchWatcher: GitBranchWatcher
 
+  /** 保存应用能力接口、工作目录和重绘回调。 */
   constructor(
-    private application: Pick<TuiApplication, 'getModelSettings' | 'getContextUsage'>,
+    private application: Pick<VantaApplication, 'getModelSettings' | 'getContextUsage'>,
     private cwd = process.cwd(),
     requestRender: () => void = () => {}
   ) {

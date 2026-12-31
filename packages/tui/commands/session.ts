@@ -1,4 +1,4 @@
-import type { Session, SessionSummary } from '../application'
+import type { Session, SessionSummary } from '../../application'
 import { SessionSelectorComponent } from '../components/sessionSelector'
 import type { SelectorFactory } from '../components/selectorHost'
 import type { TuiCommand } from './types'
@@ -18,8 +18,6 @@ export interface SessionCommandActions {
   remove(id: string): Promise<Session | undefined>
   /** 显示交互式选择器。 */
   showSelector(create: SelectorFactory): void
-  /** 应用切换后的 session。 */
-  onChanged(session: Session): void
   /** 显示命令状态提示。 */
   showStatus(message: string): void
 }
@@ -32,7 +30,7 @@ function createSessionCommand(actions: SessionCommandActions): TuiCommand {
     /** 执行新 session 创建操作。 */
     async execute(argumentText) {
       if (argumentText.trim()) return
-      actions.onChanged(await actions.create())
+      await actions.create()
     }
   }
 }
@@ -46,7 +44,7 @@ function createResumeCommand(actions: SessionCommandActions): TuiCommand {
     async execute(argumentText) {
       const id = argumentText.trim()
       if (id) {
-        actions.onChanged(await actions.resume(id))
+        await actions.resume(id)
         return
       }
 
@@ -61,7 +59,6 @@ function createResumeCommand(actions: SessionCommandActions): TuiCommand {
           sessions,
           id => {
             void actions.resume(id)
-              .then(session => actions.onChanged(session))
               .catch(error => actions.showStatus(error instanceof Error ? error.message : String(error)))
               .finally(done)
           },
@@ -81,7 +78,7 @@ function createForkCommand(actions: SessionCommandActions): TuiCommand {
     /** 执行 session fork 操作。 */
     async execute(argumentText) {
       const id = argumentText.trim() || undefined
-      actions.onChanged(await actions.fork(id))
+      await actions.fork(id)
     }
   }
 }
@@ -95,8 +92,7 @@ function createDeleteCommand(actions: SessionCommandActions): TuiCommand {
     async execute(argumentText) {
       const id = argumentText.trim()
       if (id) {
-        const replacement = await actions.remove(id)
-        if (replacement) actions.onChanged(replacement)
+        await actions.remove(id)
         actions.showStatus(`Deleted session ${id}.`)
         return
       }
@@ -112,8 +108,7 @@ function createDeleteCommand(actions: SessionCommandActions): TuiCommand {
           sessions,
           id => {
             void actions.remove(id)
-              .then(replacement => {
-                if (replacement) actions.onChanged(replacement)
+              .then(() => {
                 actions.showStatus(`Deleted session ${id}.`)
               })
               .catch(error => actions.showStatus(error instanceof Error ? error.message : String(error)))

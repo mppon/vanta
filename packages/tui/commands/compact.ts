@@ -1,8 +1,8 @@
-import type { TuiApplication } from '../application'
+import type { VantaApplication } from '../../application'
 import type { TuiCommand } from './types'
 
 interface CompactCommandActions {
-  application: Pick<TuiApplication, 'compact'>
+  application: Pick<VantaApplication, 'compact'>
   setBusy(busy: boolean): void
   showStatus(message: string): void
 }

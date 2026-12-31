@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-tui";
 import {
   formatSkillInvocation,
+  type ApplicationQueueTarget,
   type ConversationMessage,
   type ImageContentBlock,
   type QueuedMessages,
@@ -16,9 +17,9 @@ import {
   type Session,
   type ToolCallEvent,
   type ToolStartEvent,
-  type TuiApplication,
-  type UserMessage
-} from './application'
+  type UserMessage,
+  type VantaApplication
+} from '../application'
 import { MessagesBoard } from './components/chat/MessagesBoard'
 import { PendingQueue } from './components/pendingQueue'
 import { EditorComponent } from './components/chat/editorComponent'
@@ -33,7 +34,7 @@ import { createModelCommand } from './commands/model'
 import { createSessionCommands } from './commands/session'
 import { createMcpCommands } from './commands/mcp'
 import { createSkillCompletions } from './commands/skill'
-import { parseSubmission, type InlineSubmission } from './commands/parse'
+import { parseSubmission } from './commands/parse'
 import { isImageTooLargeError } from '../utils/image'
 import { readClipboardContent } from './image-clipboard'
 
@@ -42,13 +43,10 @@ interface PendingImage {
   image: ImageContentBlock
 }
 
-/** 运行中提交目标：steer 进入 steering 队列，followUp 进入 follow-up 队列。 */
-type QueueTarget = 'steer' | 'followUp'
-
 class VantaUI {
   private tui: TuiAltScreen
   private loaderContainer: Container
-  private readonly application: TuiApplication
+  private readonly application: VantaApplication
   private msgboard: MessagesBoard
   private pendingQueue: PendingQueue
   private editor: EditorComponent
@@ -58,13 +56,12 @@ class VantaUI {
   private isNewMessage: boolean
   private footer: Footer
   private commandRegistry: SlashCommandRegistry
-  private pendingSkillLoad?: AbortController
-  private submitting = false
+  private unsubscribeApplication?: () => void
   private readonly pendingImages: PendingImage[] = []
   private nextImageNumber = 1
 
   /** 初始化 TUI、命令和应用事件订阅。 */
-  constructor(application: TuiApplication) {
+  constructor(application: VantaApplication) {
     this.application = application
     const terminal = new ProcessTerminal();
     this.tui = new TuiAltScreen(terminal);
@@ -80,7 +77,6 @@ class VantaUI {
         fork: id => application.forkSession(id),
         remove: id => application.deleteSession(id),
         showSelector: create => this.selectorHost.show(create),
-        onChanged: session => this.onSessionChanged(session),
         showStatus: content => this.msgboard.appendMessages({ role: 'notice', content })
       }),
       createEffortCommand({
@@ -155,6 +151,7 @@ class VantaUI {
     this.tui.addInputListener((data) => {
       if (!matchesBinding(data, 'vanta.app.quit')) return
       this.abort();
+      this.unsubscribeApplication?.()
       this.footer.dispose();
       this.tui.stop();
       void this.application.shutdown()
@@ -162,7 +159,7 @@ class VantaUI {
       return { consume: true }
     });
     this.isNewMessage = true
-    this.application.subscribe({
+    this.unsubscribeApplication = this.application.subscribe({
       onStart: this.onStart.bind(this),
       onTexting: this.onTexting.bind(this),
       onThinking: this.onThinking.bind(this),
@@ -171,7 +168,11 @@ class VantaUI {
       onRetry: this.onRetry.bind(this),
       onQueueChanged: this.onQueueChanged.bind(this),
       onUserMessageDequeued: this.onUserMessageDequeued.bind(this),
-      onCompacted: this.onCompacted.bind(this)
+      onCompacted: this.onCompacted.bind(this),
+      onUserMessageSubmitted: this.onUserMessageSubmitted.bind(this),
+      onSkillLoadingChanged: this.onSkillLoadingChanged.bind(this),
+      onRunFinished: this.onRunFinished.bind(this),
+      onSessionChanged: this.onSessionChanged.bind(this)
     })
   }
 
@@ -283,9 +284,25 @@ class VantaUI {
     this.showLoader('Running...')
   }
 
+  /** 直接提交的用户消息在 session 准备完成后上屏并显示连接状态。 */
+  private onUserMessageSubmitted(message: UserMessage) {
+    this.msgboard.appendMessages({ role: 'user', content: message.content })
+    this.showLoader('Connecting...')
+  }
+
+  /** 同步 Skill 正文加载期间的编辑器禁用和 loader 提示。 */
+  private onSkillLoadingChanged(loading: boolean) {
+    this.editor.setDisabled(loading)
+    if (loading) this.showLoader('Loading skill...')
+  }
+
+  /** Agent 回合结束后移除底部 loader。 */
+  private onRunFinished() {
+    this.hideLoader()
+  }
+
   /** 切换可见历史并显示当前 session 状态。 */
   private onSessionChanged(session: Session) {
-    if (this.application.isRunning) throw new Error('Cannot switch session while the agent is running.')
     this.pendingImages.length = 0
     this.syncNextImageNumber(session.messages)
     this.msgboard.loadConversation(session.history)
@@ -321,7 +338,7 @@ class VantaUI {
   }
 
   /** 统一提交入口：先解析为命令、skill 或普通消息，再按当前运行状态发送或入队。 */
-  private async submitInput(text: string, target: QueueTarget) {
+  private async submitInput(text: string, target: ApplicationQueueTarget) {
     try {
       /** 去除输入首尾空白后再进行解析，空输入直接忽略。 */
       const normalizedText = text.trim()
@@ -338,59 +355,15 @@ class VantaUI {
         return
       }
       const images = this.takePendingImages(normalizedText)
-      if (submission.type === 'skill' && this.application.isRunning) {
-        await this.queueSkillInvocation(submission.name, submission.task, images, target)
-        return
+      /** 空闲消息立即显示连接状态，Skill 提交由应用层加载事件更新 loader。 */
+      if (submission.type === 'message' && !this.application.isRunning) {
+        this.showLoader('Connecting...')
       }
-      if (submission.type === 'message' && this.application.isRunning) {
-        /** 运行中的消息真正发送时才上屏和落盘。 */
-        this.enqueueUserMessage(submission.text, images, target)
-        return
-      }
-      await this.submitTask(submission, images)
+      await this.application.submit(submission, images, target)
     } catch (error) {
       /** 命令或提交失败时在对话中保留错误，避免异常被静默丢弃。 */
       this.showError(error)
-    }
-  }
-
-  /** 空闲时提交普通文本或 skill，负责并发保护、skill 展开与错误展示。 */
-  private async submitTask(submission: InlineSubmission, images: ImageContentBlock[]) {
-    if (this.submitting) throw new Error('Another request is already being submitted.')
-    this.submitting = true
-    try {
-      this.showLoader(submission.type === 'skill' ? 'Loading skill...' : 'Connecting...')
-      let content: string
-      if (submission.type === 'skill') {
-        /** 展开 skill 正文期间禁用提交，避免窗口内的回车撞上 submitting 校验而报错。 */
-        this.editor.setDisabled(true)
-        try {
-          content = await this.loadSkillContent(submission.name, submission.task)
-        } finally {
-          this.editor.setDisabled(false)
-        }
-      } else {
-        content = submission.text
-      }
-      await this.runUserMessage(this.application.createUserMessage(content, images))
-    } catch (error) {
-      this.showError(error)
-    } finally {
-      this.hideLoader()
-      this.submitting = false
-    }
-  }
-
-  /** 展开 skill 正文并登记当前加载句柄，供 Esc 中止展开。 */
-  private async loadSkillContent(name: string, task: string): Promise<string> {
-    const controller = new AbortController()
-    this.pendingSkillLoad = controller
-    try {
-      const content = await this.application.expandSkill(name, task, controller.signal)
-      if (controller.signal.aborted) throw new Error('Operation aborted')
-      return content
-    } finally {
-      if (this.pendingSkillLoad === controller) this.pendingSkillLoad = undefined
+      if (!this.application.isRunning) this.hideLoader()
     }
   }
 
@@ -398,36 +371,6 @@ class VantaUI {
   private showError(error: unknown): void {
     const content = error instanceof Error ? error.message : String(error)
     this.msgboard.appendMessages({ role: 'error', content })
-  }
-
-  /** 上屏并发送一条已构造好的用户消息，首次发送前确保 session 已创建。 */
-  private async runUserMessage(userMessage: UserMessage) {
-    await this.application.ensureSession()
-    this.msgboard.appendMessages({ role: 'user', content: userMessage.content })
-    this.showLoader('Connecting...')
-    try {
-      await this.application.run(userMessage)
-    } finally {
-      this.hideLoader()
-    }
-  }
-
-  /** 按提交目标把一条消息送入对应的运行中队列。 */
-  private enqueueUserMessage(content: string, images: ImageContentBlock[], target: QueueTarget): void {
-    const userMessage = this.application.createUserMessage(content, images)
-    if (target === 'steer') this.application.steer(userMessage)
-    else this.application.followUp(userMessage)
-  }
-
-  /** 运行中先展开 skill 调用再按目标类型入队，展开期间本轮结束时降级为普通提交。 */
-  private async queueSkillInvocation(name: string, task: string, images: ImageContentBlock[], target: QueueTarget): Promise<void> {
-    const content = await this.loadSkillContent(name, task)
-    /** 展开期间本轮可能已经结束，此时降级为普通提交，避免消息在入队时被丢弃。 */
-    if (!this.application.isRunning) {
-      await this.runUserMessage(this.application.createUserMessage(content, images))
-      return
-    }
-    this.enqueueUserMessage(content, images, target)
   }
 
   /** 只提取仍然存在于输入文本中的图片标记，并清空待发送附件。 */
@@ -481,8 +424,8 @@ class VantaUI {
     })
   }
 
+  /** 中断当前请求前先回填排队输入，再交由应用层取消任务。 */
   private abort() {
-    this.pendingSkillLoad?.abort()
     /** 中断前先把排队消息回填编辑器，避免未发送的输入被丢弃。 */
     if (this.application.isRunning) this.restoreQueuedMessages(false)
     this.application.abort()
@@ -534,9 +477,9 @@ export {
 }
 
 export type {
-  TuiApplication,
-  TuiApplicationListener,
-  TuiContextUsage,
-  TuiModelInfo,
-  TuiModelSettings
-} from './application'
+  ApplicationListener,
+  ContextUsage,
+  ModelInfo,
+  ModelSettings,
+  VantaApplication
+} from '../application'

@@ -7,7 +7,7 @@ import {
   Text
 } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import type { TuiModelInfo } from '../application'
+import type { ModelInfo } from '../../application'
 import { DynamicBorder } from './dynamicBorder'
 
 /** 在配置的模型列表中选择一个当前会话使用的模型。 */
@@ -20,7 +20,7 @@ class ModelSelectorComponent extends Container implements Focusable {
 
   constructor(
     currentId: string,
-    models: readonly TuiModelInfo[],
+    models: readonly ModelInfo[],
     onSelect: (id: string) => void,
     onCancel: () => void
   ) {

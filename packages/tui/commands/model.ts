@@ -1,10 +1,10 @@
-import type { TuiModelInfo } from '../application'
+import type { ModelInfo } from '../../application'
 import { ModelSelectorComponent } from '../components/modelSelector'
 import type { SelectorFactory } from '../components/selectorHost'
 import type { TuiCommand } from './types'
 
 interface ModelCommandActions {
-  models: readonly TuiModelInfo[]
+  models: readonly ModelInfo[]
   currentId(): string
   select(id: string): void
   showSelector(create: SelectorFactory): void

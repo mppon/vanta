@@ -1,7 +1,7 @@
 import { Box, Container, Markdown } from "@earendil-works/pi-tui";
 import { getMarkdownTheme } from "../theme";
 import chalk from "chalk";
-import { formatSkillInvocation } from '../../application'
+import { formatSkillInvocation } from '../../../application'
 
 class UserMessages extends Container {
   /** 渲染用户消息，skill 调用按简洁命令形式展示。 */
