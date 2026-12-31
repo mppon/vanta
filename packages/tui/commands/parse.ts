@@ -1,4 +1,4 @@
-import type { SkillInfo } from '../../skill'
+import type { SkillInfo } from '../application'
 import type { TuiCommand } from './types'
 
 type InlineSubmission =

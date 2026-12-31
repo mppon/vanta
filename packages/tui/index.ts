@@ -7,8 +7,18 @@ import {
   VStack,
   CancellableLoader
 } from "@earendil-works/pi-tui";
-import type { ConversationMessage, ImageContentBlock, QueuedMessages, RetryEvent, ToolCallEvent, ToolStartEvent, UserMessage, VantaAgent } from "../agent";
-import { createModelClient, type ClientProfile } from '../agent/client'
+import {
+  formatSkillInvocation,
+  type ConversationMessage,
+  type ImageContentBlock,
+  type QueuedMessages,
+  type RetryEvent,
+  type Session,
+  type ToolCallEvent,
+  type ToolStartEvent,
+  type TuiApplication,
+  type UserMessage
+} from './application'
 import { MessagesBoard } from './components/chat/MessagesBoard'
 import { PendingQueue } from './components/pendingQueue'
 import { EditorComponent } from './components/chat/editorComponent'
@@ -22,31 +32,10 @@ import { createCompactCommand } from './commands/compact'
 import { createModelCommand } from './commands/model'
 import { createSessionCommands } from './commands/session'
 import { createMcpCommands } from './commands/mcp'
-import type { McpManager } from '../mcp'
 import { createSkillCompletions } from './commands/skill'
 import { parseSubmission, type InlineSubmission } from './commands/parse'
-import type { SkillRegistry } from '../skill'
-import { expandSkillInvocation, formatSkillInvocation } from '../skill/invocation'
-import type { Session } from '../agent/session'
 import { isImageTooLargeError } from '../utils/image'
 import { readClipboardContent } from './image-clipboard'
-
-interface SessionActions {
-  /** 返回当前 session id。 */
-  currentId(): string | undefined
-  /** 确保当前 session 已创建，供首次发送消息前调用。 */
-  ensure(): Promise<Session>
-  /** 列出可恢复的 session。 */
-  list(): Promise<import('../agent/session').SessionSummary[]>
-  /** 创建新的 session。 */
-  create(): Promise<Session>
-  /** 恢复指定 session。 */
-  resume(id: string): Promise<Session>
-  /** Fork 指定或当前 session。 */
-  fork(id?: string): Promise<Session>
-  /** 删除指定 session，并在需要时返回新的当前 session。 */
-  remove(id: string): Promise<Session | undefined>
-}
 
 interface PendingImage {
   marker: string
@@ -59,7 +48,7 @@ type QueueTarget = 'steer' | 'followUp'
 class VantaUI {
   private tui: TuiAltScreen
   private loaderContainer: Container
-  private agent: VantaAgent
+  private readonly application: TuiApplication
   private msgboard: MessagesBoard
   private pendingQueue: PendingQueue
   private editor: EditorComponent
@@ -69,18 +58,14 @@ class VantaUI {
   private isNewMessage: boolean
   private footer: Footer
   private commandRegistry: SlashCommandRegistry
-  private readonly skills: SkillRegistry
-  private readonly sessions: SessionActions
   private pendingSkillLoad?: AbortController
   private submitting = false
   private readonly pendingImages: PendingImage[] = []
   private nextImageNumber = 1
 
-  /** 初始化 TUI、命令、会话控制和 Agent 事件订阅。 */
-  constructor(agent: VantaAgent, models: readonly ClientProfile[], saveModelSelection: (id: string) => void, skills: SkillRegistry, mcp: McpManager, sessions: SessionActions, onQuit?: () => void) {
-    this.agent = agent
-    this.skills = skills
-    this.sessions = sessions
+  /** 初始化 TUI、命令和应用事件订阅。 */
+  constructor(application: TuiApplication) {
+    this.application = application
     const terminal = new ProcessTerminal();
     this.tui = new TuiAltScreen(terminal);
     this.loaderContainer = new Container();
@@ -88,22 +73,22 @@ class VantaUI {
     this.pendingQueue = new PendingQueue()
     this.commandRegistry = new SlashCommandRegistry([
       ...createSessionCommands({
-        currentId: () => sessions.currentId(),
-        list: () => sessions.list(),
-        create: () => sessions.create(),
-        resume: id => sessions.resume(id),
-        fork: id => sessions.fork(id),
-        remove: id => sessions.remove(id),
+        currentId: () => application.currentSessionId(),
+        list: () => application.listSessions(),
+        create: () => application.createSession(),
+        resume: id => application.resumeSession(id),
+        fork: id => application.forkSession(id),
+        remove: id => application.deleteSession(id),
         showSelector: create => this.selectorHost.show(create),
         onChanged: session => this.onSessionChanged(session),
         showStatus: content => this.msgboard.appendMessages({ role: 'notice', content })
       }),
       createEffortCommand({
-        agent,
+        application,
         showSelector: create => this.selectorHost.show(create)
       }),
       createCompactCommand({
-        agent,
+        application,
         setBusy: busy => {
           this.editor.setDisabled(busy)
           if (busy) this.showLoader('Compacting...')
@@ -112,25 +97,17 @@ class VantaUI {
         showStatus: content => this.msgboard.appendMessages({ role: 'notice', content })
       }),
       createModelCommand({
-        models,
-        currentId: () => agent.getModelSettings().id,
+        models: application.listModels(),
+        currentId: () => application.getModelSettings().id,
         showSelector: create => this.selectorHost.show(create),
         showStatus: content => this.msgboard.appendMessages({ role: 'notice', content }),
         select: id => {
-          const profile = models.find(model => model.id === id)!
-          if (agent.isRunning) throw new Error('Cannot switch model while the agent is running.')
-          agent.switchClient(createModelClient(profile))
-          try {
-            saveModelSelection(id)
-          } catch (error) {
-            const message = error instanceof Error ? error.message : String(error)
-            throw new Error(`Model switched to ${id}, but failed to save selection: ${message}`)
-          }
+          application.selectModel(id)
           this.tui.requestRender()
         }
       }),
       ...createMcpCommands({
-        manager: mcp,
+        statuses: application.getMcpStatuses(),
         showStatus: content => this.msgboard.appendMessages({ role: 'notice', content })
       })
     ])
@@ -144,12 +121,12 @@ class VantaUI {
       () => this.msgboard.toggleTools(),
       [
         ...this.commandRegistry.list(),
-        ...createSkillCompletions(skills.list())
+        ...createSkillCompletions(application.listSkills())
       ],
       () => this.readClipboardContentForEditor()
     )
     this.selectorHost = new SelectorHost(this.tui, this.editor)
-    this.footer = new Footer(agent, process.cwd(), () => this.tui.requestRender())
+    this.footer = new Footer(application, process.cwd(), () => this.tui.requestRender())
     const controls = new Container()
     this.topGap = new Spacer(1)
     controls.addChild(this.topGap)
@@ -180,12 +157,12 @@ class VantaUI {
       this.abort();
       this.footer.dispose();
       this.tui.stop();
-      onQuit?.();
+      void this.application.shutdown()
       /** 退出后不再把按键交给编辑器，避免焦点组件再处理一次。 */
       return { consume: true }
     });
     this.isNewMessage = true
-    this.agent.subscribe({
+    this.application.subscribe({
       onStart: this.onStart.bind(this),
       onTexting: this.onTexting.bind(this),
       onThinking: this.onThinking.bind(this),
@@ -308,7 +285,7 @@ class VantaUI {
 
   /** 切换可见历史并显示当前 session 状态。 */
   private onSessionChanged(session: Session) {
-    if (this.agent.isRunning) throw new Error('Cannot switch session while the agent is running.')
+    if (this.application.isRunning) throw new Error('Cannot switch session while the agent is running.')
     this.pendingImages.length = 0
     this.syncNextImageNumber(session.messages)
     this.msgboard.loadConversation(session.history)
@@ -350,18 +327,22 @@ class VantaUI {
       const normalizedText = text.trim()
       if (!normalizedText) return
 
-      const submission = parseSubmission(normalizedText, this.commandRegistry.list(), this.skills.list())
+      const submission = parseSubmission(
+        normalizedText,
+        this.commandRegistry.list(),
+        this.application.listSkills()
+      )
       if (submission.type === 'command') {
         await submission.command.execute(submission.argumentText)
         this.pendingImages.length = 0
         return
       }
       const images = this.takePendingImages(normalizedText)
-      if (submission.type === 'skill' && this.agent.isRunning) {
+      if (submission.type === 'skill' && this.application.isRunning) {
         await this.queueSkillInvocation(submission.name, submission.task, images, target)
         return
       }
-      if (submission.type === 'message' && this.agent.isRunning) {
+      if (submission.type === 'message' && this.application.isRunning) {
         /** 运行中的消息真正发送时才上屏和落盘。 */
         this.enqueueUserMessage(submission.text, images, target)
         return
@@ -391,7 +372,7 @@ class VantaUI {
       } else {
         content = submission.text
       }
-      await this.runUserMessage(this.agent.createUserMessages(content, images))
+      await this.runUserMessage(this.application.createUserMessage(content, images))
     } catch (error) {
       this.showError(error)
     } finally {
@@ -405,7 +386,7 @@ class VantaUI {
     const controller = new AbortController()
     this.pendingSkillLoad = controller
     try {
-      const content = await expandSkillInvocation(this.skills, name, task, controller.signal)
+      const content = await this.application.expandSkill(name, task, controller.signal)
       if (controller.signal.aborted) throw new Error('Operation aborted')
       return content
     } finally {
@@ -421,11 +402,11 @@ class VantaUI {
 
   /** 上屏并发送一条已构造好的用户消息，首次发送前确保 session 已创建。 */
   private async runUserMessage(userMessage: UserMessage) {
-    await this.sessions.ensure()
+    await this.application.ensureSession()
     this.msgboard.appendMessages({ role: 'user', content: userMessage.content })
     this.showLoader('Connecting...')
     try {
-      await this.agent.run(userMessage)
+      await this.application.run(userMessage)
     } finally {
       this.hideLoader()
     }
@@ -433,17 +414,17 @@ class VantaUI {
 
   /** 按提交目标把一条消息送入对应的运行中队列。 */
   private enqueueUserMessage(content: string, images: ImageContentBlock[], target: QueueTarget): void {
-    const userMessage = this.agent.createUserMessages(content, images)
-    if (target === 'steer') this.agent.steer(userMessage)
-    else this.agent.followUp(userMessage)
+    const userMessage = this.application.createUserMessage(content, images)
+    if (target === 'steer') this.application.steer(userMessage)
+    else this.application.followUp(userMessage)
   }
 
   /** 运行中先展开 skill 调用再按目标类型入队，展开期间本轮结束时降级为普通提交。 */
   private async queueSkillInvocation(name: string, task: string, images: ImageContentBlock[], target: QueueTarget): Promise<void> {
     const content = await this.loadSkillContent(name, task)
     /** 展开期间本轮可能已经结束，此时降级为普通提交，避免消息在入队时被丢弃。 */
-    if (!this.agent.isRunning) {
-      await this.runUserMessage(this.agent.createUserMessages(content, images))
+    if (!this.application.isRunning) {
+      await this.runUserMessage(this.application.createUserMessage(content, images))
       return
     }
     this.enqueueUserMessage(content, images, target)
@@ -472,7 +453,7 @@ class VantaUI {
 
   /** 取出全部排队消息并拼回编辑器，steering 在前、follow-up 在后。 */
   private restoreQueuedMessages(showEmptyNotice: boolean): number {
-    const queued = this.agent.clearQueuedMessages()
+    const queued = this.application.clearQueuedMessages()
     if (queued.length === 0) {
       if (showEmptyNotice) {
         this.msgboard.appendMessages({ role: 'notice', content: 'No queued messages to restore.' })
@@ -503,8 +484,8 @@ class VantaUI {
   private abort() {
     this.pendingSkillLoad?.abort()
     /** 中断前先把排队消息回填编辑器，避免未发送的输入被丢弃。 */
-    if (this.agent.isRunning) this.restoreQueuedMessages(false)
-    this.agent.abort()
+    if (this.application.isRunning) this.restoreQueuedMessages(false)
+    this.application.abort()
   }
 
   // 仅在模型消息开始后创建并挂载 Loader，避免空闲时占用界面布局。
@@ -551,3 +532,11 @@ class VantaUI {
 export {
   VantaUI
 }
+
+export type {
+  TuiApplication,
+  TuiApplicationListener,
+  TuiContextUsage,
+  TuiModelInfo,
+  TuiModelSettings
+} from './application'

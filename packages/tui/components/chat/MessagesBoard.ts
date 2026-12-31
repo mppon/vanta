@@ -5,7 +5,7 @@ import { createThinkingVisibility } from './thinkingVisibility'
 import { createToolVisibility } from './toolVisibility'
 import { ErrorBlock } from './errorBlock'
 import { NoticeBlock } from './noticeBlock'
-import type { SessionHistoryEntry } from '../../../agent/session'
+import type { SessionHistoryEntry } from '../../application'
 import { CompactionBlock } from './compactionBlock'
 import { BlockContainer } from './blockContainer'
 

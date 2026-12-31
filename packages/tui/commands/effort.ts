@@ -1,11 +1,10 @@
-import { REASONING_EFFORTS } from '../../agent/client'
-import type { VantaAgent } from '../../agent'
+import { REASONING_EFFORTS, type TuiApplication } from '../application'
 import { EffortSelectorComponent } from '../components/effortSelector'
 import type { SelectorFactory } from '../components/selectorHost'
 import type { TuiCommand } from './types'
 
 interface EffortCommandActions {
-  agent: Pick<VantaAgent, 'getModelSettings' | 'setReasoningEffort'>
+  application: Pick<TuiApplication, 'getModelSettings' | 'setReasoningEffort'>
   showSelector(create: SelectorFactory): void
 }
 
@@ -20,10 +19,10 @@ function createEffortCommand(actions: EffortCommandActions): TuiCommand {
       }
       actions.showSelector(done => {
         const selector = new EffortSelectorComponent(
-          actions.agent.getModelSettings().reasoningEffort,
+          actions.application.getModelSettings().reasoningEffort,
           REASONING_EFFORTS,
           effort => {
-            actions.agent.setReasoningEffort(effort)
+            actions.application.setReasoningEffort(effort)
             done()
           },
           done

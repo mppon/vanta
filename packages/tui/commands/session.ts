@@ -1,4 +1,4 @@
-import type { Session, SessionSummary } from '../../agent/session'
+import type { Session, SessionSummary } from '../application'
 import { SessionSelectorComponent } from '../components/sessionSelector'
 import type { SelectorFactory } from '../components/selectorHost'
 import type { TuiCommand } from './types'

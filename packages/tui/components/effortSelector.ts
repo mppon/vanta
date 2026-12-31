@@ -7,7 +7,7 @@ import {
   Text
 } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import type { ReasoningEffort } from '../../agent/client'
+import type { ReasoningEffort } from '../application'
 import { DynamicBorder } from './dynamicBorder'
 
 const EFFORT_DESCRIPTIONS: Record<ReasoningEffort, string> = {

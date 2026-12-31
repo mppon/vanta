@@ -1,10 +1,10 @@
-import type { ClientProfile } from '../../agent/client'
+import type { TuiModelInfo } from '../application'
 import { ModelSelectorComponent } from '../components/modelSelector'
 import type { SelectorFactory } from '../components/selectorHost'
 import type { TuiCommand } from './types'
 
 interface ModelCommandActions {
-  models: readonly ClientProfile[]
+  models: readonly TuiModelInfo[]
   currentId(): string
   select(id: string): void
   showSelector(create: SelectorFactory): void

@@ -20,6 +20,7 @@ import { McpManager } from '../packages/mcp'
 import { ModelConfigStore } from './config/models'
 import { buildSystemPrompt } from './prompt'
 import { SessionController, SessionManager } from '../packages/agent/session'
+import { createTuiApplication } from './tui-application'
 
 export interface ApplicationRuntimeOptions {
   modelConfig?: ModelConfigStore
@@ -88,17 +89,16 @@ export class ApplicationRuntime {
       })
       this.sessionController = new SessionController(this.sessions, this.agent)
 
-      new VantaUI(
-        this.agent,
+      const application = createTuiApplication({
+        agent: this.agent,
         models,
-        id => this.modelConfig.select(id),
-        this.skills,
-        this.mcp,
-        this.sessionController,
-        () => {
-          void this.shutdown()
-        }
-      ).run()
+        saveModelSelection: id => this.modelConfig.select(id),
+        skills: this.skills,
+        mcp: this.mcp,
+        sessions: this.sessionController,
+        shutdown: () => this.shutdown()
+      })
+      new VantaUI(application).run()
     } catch (error) {
       await this.shutdown()
       throw error

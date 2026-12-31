@@ -1,8 +1,8 @@
-import type { McpManager, McpServerStatus } from '../../mcp'
+import type { McpServerStatus } from '../application'
 import type { TuiCommand } from './types'
 
 interface McpCommandActions {
-  manager: Pick<McpManager, 'getStatus'>
+  statuses: readonly McpServerStatus[]
   showStatus(message: string): void
 }
 
@@ -16,7 +16,7 @@ function formatServer(status: McpServerStatus): string {
 
 /** 与 Skill 一样为各 MCP Server 注册独立命令，不需要输入服务名参数。 */
 export function createMcpCommands(actions: McpCommandActions): TuiCommand[] {
-  const statuses = actions.manager.getStatus()
+  const statuses = actions.statuses
   return [
     {
       name: 'mcp',

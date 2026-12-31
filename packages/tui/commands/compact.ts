@@ -1,8 +1,8 @@
-import type { VantaAgent } from '../../agent'
+import type { TuiApplication } from '../application'
 import type { TuiCommand } from './types'
 
 interface CompactCommandActions {
-  agent: Pick<VantaAgent, 'compact'>
+  application: Pick<TuiApplication, 'compact'>
   setBusy(busy: boolean): void
   showStatus(message: string): void
 }
@@ -16,7 +16,7 @@ function createCompactCommand(actions: CompactCommandActions): TuiCommand {
       if (argumentText.trim()) return
       actions.setBusy(true)
       try {
-        const compacted = await actions.agent.compact()
+        const compacted = await actions.application.compact()
         actions.showStatus(compacted ? 'Context compacted.' : 'Nothing to compact.')
       } finally {
         actions.setBusy(false)
