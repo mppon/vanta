@@ -1,4 +1,4 @@
-import { ToolManage } from '../tool'
+import { ToolManage, type ToolCallResult } from '../tool'
 import { type ToolDefinition } from '../tool/base'
 import type { ModelClient, ReasoningEffort } from './client'
 import { calculateMaxOutputTokens, estimateContextTokens } from './context-budget'
@@ -40,6 +40,12 @@ type ToolStartEvent = {
   displayName: string
 }
 
+/** 工具终态事件只说明成功或失败，不携带结果正文。 */
+type ToolResultEvent = {
+  id: string
+  isError: boolean
+}
+
 /** 工具调用事件直接复用统一协议中的 ToolCall。 */
 type ToolCallEvent = ToolCall
 
@@ -55,6 +61,7 @@ interface AgentListener {
   onThinking: (content: string, blockId: string | number) => void
   onToolCall: (event: ToolCallEvent) => void
   onToolStart: (event: ToolStartEvent) => void
+  onToolResult?: (event: ToolResultEvent) => void
   onRetry?: (event: RetryEvent) => void
   onQueueChanged?: (queued: QueuedMessages) => void
   onUserMessageDequeued?: (message: UserMessage) => void
@@ -367,8 +374,12 @@ class VantaAgent {
                     displayName: this.toolManage.getToolDisplayName(name)
                   }
                   this.listeners.forEach(listener => listener.onToolStart(toolEvent))
-                })
+                }, result => this.emitToolResult(result))
                 : this.toolManage.rejectAll(toolCalls, stopReason)
+              // 未执行的调用不经过 executeAll 回调，这里补发终态让界面同样标出失败。
+              if (stopReason !== 'tool_use') {
+                results.forEach(result => this.emitToolResult(result))
+              }
               const content = results.map(result => ({
                 id: result.tool_use_id,
                 content: result.content,
@@ -417,6 +428,15 @@ class VantaAgent {
     }
   }
 
+  /** 把工具结果的成败状态广播给监听者。 */
+  private emitToolResult(result: ToolCallResult): void {
+    const event: ToolResultEvent = {
+      id: result.tool_use_id,
+      isError: result.is_error
+    }
+    this.listeners.forEach(listener => listener.onToolResult?.(event))
+  }
+
   /** 将一条新消息追加到当前 session transcript。 */
   private async persistMessage(message: ConversationMessage): Promise<SessionMessageEntry | undefined> {
     return await this.session?.appendMessage(message)
@@ -453,6 +473,7 @@ export {
   type QueuedMessages,
   type RetryEvent,
   type ToolCallEvent,
+  type ToolResultEvent,
   type ToolStartEvent
 }
 

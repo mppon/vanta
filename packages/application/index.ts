@@ -5,6 +5,7 @@ import type {
   QueuedMessages,
   RetryEvent,
   ToolCallEvent,
+  ToolResultEvent,
   ToolStartEvent,
   UserMessage,
   VantaAgent
@@ -45,6 +46,7 @@ export type {
   SessionSummary,
   SkillInfo,
   ToolCallEvent,
+  ToolResultEvent,
   ToolStartEvent,
   UserMessage,
   PermissionMode
@@ -85,6 +87,8 @@ export interface ApplicationListener {
   onToolCall: (event: ToolCallEvent) => void
   /** 工具开始执行。 */
   onToolStart: (event: ToolStartEvent) => void
+  /** 工具执行结束，只携带成败状态。 */
+  onToolResult?: (event: ToolResultEvent) => void
   /** 模型请求重试进度。 */
   onRetry?: (event: RetryEvent) => void
   /** 运行中的排队消息发生变化。 */

@@ -16,6 +16,7 @@ import {
   type RetryEvent,
   type Session,
   type ToolCallEvent,
+  type ToolResultEvent,
   type ToolStartEvent,
   type UserMessage,
   type VantaApplication
@@ -188,6 +189,7 @@ class VantaUI {
       onThinking: this.onThinking.bind(this),
       onToolCall: this.onToolCall.bind(this),
       onToolStart: this.onToolStart.bind(this),
+      onToolResult: this.onToolResult.bind(this),
       onRetry: this.onRetry.bind(this),
       onQueueChanged: this.onQueueChanged.bind(this),
       onUserMessageDequeued: this.onUserMessageDequeued.bind(this),
@@ -275,6 +277,15 @@ class VantaUI {
 
   private onToolStart(event: ToolStartEvent) {
     this.showLoader(`${event.displayName}...`)
+  }
+
+  /** 工具执行结束后把成败状态转给对应的工具块展示。 */
+  private onToolResult(event: ToolResultEvent) {
+    this.msgboard.appendMessages({
+      role: 'tool_status',
+      id: event.id,
+      isError: event.isError
+    })
   }
 
   /** 在底部 loader 展示模型请求重试进度和等待时间。 */

@@ -148,15 +148,16 @@ class ToolManage {
   public async executeAll(
     calls: ToolCall[],
     context: ToolExecutionContext = {},
-    onToolStart?: (name: string) => void
+    onToolStart?: (name: string) => void,
+    onToolResult?: (result: ToolCallResult) => void
   ): Promise<ToolCallResult[]> {
     if (this.canRunInParallel(calls)) {
-      return await Promise.all(calls.map(call => this.executeCall(call, context, onToolStart)))
+      return await Promise.all(calls.map(call => this.executeCall(call, context, onToolStart, onToolResult)))
     }
 
     const results: ToolCallResult[] = []
     for (const call of calls) {
-      results.push(await this.executeCall(call, context, onToolStart))
+      results.push(await this.executeCall(call, context, onToolStart, onToolResult))
     }
     return results
   }
@@ -168,8 +169,20 @@ class ToolManage {
     )
   }
 
-  /** 执行单个工具调用；取消后为当前调用补齐错误结果。 */
+  /** 执行单个工具调用并把终态结果回调给调用方，回调对每条调用恰好触发一次。 */
   private async executeCall(
+    call: ToolCall,
+    context: ToolExecutionContext,
+    onToolStart?: (name: string) => void,
+    onToolResult?: (result: ToolCallResult) => void
+  ): Promise<ToolCallResult> {
+    const result = await this.runCall(call, context, onToolStart)
+    onToolResult?.(result)
+    return result
+  }
+
+  /** 按校验、执行和取消语义产出单个调用的结果；取消后为当前调用补齐错误结果。 */
+  private async runCall(
     call: ToolCall,
     context: ToolExecutionContext,
     onToolStart?: (name: string) => void

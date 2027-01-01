@@ -2,7 +2,7 @@ import { BlockContainer } from './blockContainer'
 import { TextBlock } from './textBlock'
 import { ThinkingBlock } from './thinkingBlock'
 import type { ThinkingVisibility } from './thinkingVisibility'
-import { ToolBlock } from './toolBlock'
+import { ToolBlock, type ToolStatus } from './toolBlock'
 import type { ToolVisibility } from './toolVisibility'
 
 type AssistantContentType = 'text' | 'thinking'
@@ -59,6 +59,14 @@ class AssistantMessages extends BlockContainer {
     const block = new ToolBlock(name, args, this.toolVisibility.expanded)
     this.toolBlocks.set(id, block)
     this.addChild(block)
+  }
+
+  /** 把工具终态写到对应工具块，本组不存在该调用时返回 false 交给其他消息组继续匹配。 */
+  public setToolResult(id: string, status: ToolStatus): boolean {
+    const block = this.toolBlocks.get(id)
+    if (!block) return false
+    block.setStatus(status)
+    return true
   }
 }
 

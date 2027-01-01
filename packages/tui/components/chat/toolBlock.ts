@@ -9,10 +9,17 @@ import chalk from "chalk";
 const PADDING_X = 1
 const COLLAPSED_MARKER = '▸'
 const EXPANDED_MARKER = '▾'
+const DONE_MARKER = '✓'
+const FAILED_MARKER = '✗'
 const TOOL_LABEL = 'Tool'
 const TOOL_SEPARATOR = ' · '
 const COLLAPSED_ARGS_CHARS = 100
 const ARG_INDENT = '    '
+
+/** 工具终态状态，只区分成功与失败，不携带结果正文。 */
+type ToolStatus = {
+  isError: boolean
+}
 
 /** 把参数对象拆成稳定的键值列表，字符串参数先尝试按 JSON 解析。 */
 function toArgumentEntries(args: unknown): Array<[string, unknown]> {
@@ -87,6 +94,7 @@ class ToolView implements Component {
   private readonly collapsedPreview: string
   private expanded: boolean
   private expandedBody?: Text
+  private status?: ToolStatus
 
   get isExpanded(): boolean {
     return this.expanded
@@ -115,26 +123,43 @@ class ToolView implements Component {
     if (expanded) this.ensureExpandedBody()
   }
 
+  /** 记录工具终态，状态标记只影响标题行。 */
+  public setStatus(status: ToolStatus): void {
+    this.status = status
+  }
+
+  /** 生成标题行末尾的状态片段，分别返回无色文本和着色文本以便计算宽度。 */
+  private formatStatus(): { plain: string, styled: string } | undefined {
+    if (!this.status) return undefined
+    if (this.status.isError) {
+      return { plain: `${FAILED_MARKER} failed`, styled: chalk.redBright.bold(`${FAILED_MARKER} failed`) }
+    }
+    return { plain: `${DONE_MARKER} ok`, styled: chalk.green(`${DONE_MARKER} ok`) }
+  }
+
   public invalidate(): void {
     this.expandedBody?.invalidate()
   }
 
-  /** 渲染工具标题和当前状态对应的参数内容。 */
+  /** 渲染工具标题、终态状态和当前展开程度对应的参数内容。 */
   public render(width: number): string[] {
     const marker = this.expanded ? EXPANDED_MARKER : COLLAPSED_MARKER
     const title = `${marker} ${TOOL_LABEL}${TOOL_SEPARATOR}${this.name}`
     const styledTitle = chalk.magentaBright.bold(title)
+    const status = this.formatStatus()
+    const headWidth = visibleWidth(title) + (status ? visibleWidth(status.plain) + 1 : 0)
+    const head = status ? `${styledTitle} ${status.styled}` : styledTitle
 
     if (!this.expanded) {
-      if (!this.collapsedPreview) return [truncateToWidth(styledTitle, width)]
-      const previewWidth = width - visibleWidth(title) - 1
-      if (previewWidth <= 0) return [truncateToWidth(styledTitle, width)]
+      if (!this.collapsedPreview) return [truncateToWidth(head, width)]
+      const previewWidth = width - headWidth - 1
+      if (previewWidth <= 0) return [truncateToWidth(head, width)]
       const preview = truncateToWidth(chalk.gray(this.collapsedPreview), previewWidth)
-      return [truncateToWidth(`${styledTitle} ${preview}`, width)]
+      return [truncateToWidth(`${head} ${preview}`, width)]
     }
 
     const bodyLines = this.expandedBody?.render(width) ?? []
-    return [truncateToWidth(styledTitle, width), ...bodyLines]
+    return [truncateToWidth(head, width), ...bodyLines]
   }
 }
 
@@ -164,6 +189,13 @@ class ToolBlock implements Component {
     this.cachedLines = undefined
   }
 
+  /** 写入工具终态，并清空缓存让标题行重新渲染。 */
+  public setStatus(status: ToolStatus): void {
+    this.view.setStatus(status)
+    this.cachedWidth = undefined
+    this.cachedLines = undefined
+  }
+
   /** 渲染工具标题和参数；同一宽度下复用上次输出，避免滚动时重复补齐行。 */
   public render(width: number): string[] {
     if (this.cachedLines && this.cachedWidth === width) return this.cachedLines
@@ -182,5 +214,6 @@ class ToolBlock implements Component {
 }
 
 export {
-  ToolBlock
+  ToolBlock,
+  type ToolStatus
 }

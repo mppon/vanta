@@ -8,6 +8,7 @@ import { NoticeBlock } from './noticeBlock'
 import type { SessionHistoryEntry } from '../../../application'
 import { CompactionBlock } from './compactionBlock'
 import { BlockContainer } from './blockContainer'
+import type { ToolStatus } from './toolBlock'
 
 type MessagesType =
   | { role: 'user', content: string }
@@ -27,6 +28,11 @@ type MessagesType =
     name: string
     arguments: unknown
     isNewMessage: boolean
+  }
+  | {
+    role: 'tool_status'
+    id: string
+    isError: boolean
   }
 class MessagesBoard extends BlockContainer {
   private tui: TUI
@@ -101,6 +107,11 @@ class MessagesBoard extends BlockContainer {
         this.tui.requestRender()
         break
       }
+      case 'tool_status': {
+        this.applyToolStatus(messages.id, { isError: messages.isError })
+        this.tui.requestRender()
+        break
+      }
     }
   }
 
@@ -124,6 +135,12 @@ class MessagesBoard extends BlockContainer {
         isNewMessage = true
         continue
       }
+      if (message.role === 'tool') {
+        for (const result of message.toolResults) {
+          this.applyToolStatus(result.id, { isError: result.isError })
+        }
+        continue
+      }
       if (message.role !== 'assistant') continue
 
       for (const block of message.content) {
@@ -143,6 +160,14 @@ class MessagesBoard extends BlockContainer {
       }
     }
     this.tui.requestRender()
+  }
+
+  /** 从最新的消息组向前查找持有该工具调用的块并写入终态，找不到时忽略。 */
+  private applyToolStatus(id: string, status: ToolStatus): void {
+    for (let index = this.children.length - 1; index >= 0; index--) {
+      const message = this.children[index]
+      if (message instanceof AssistantMessages && message.setToolResult(id, status)) return
+    }
   }
 
   private ensureCurrentMessage(isNewMessage: boolean): void {
