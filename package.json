@@ -17,24 +17,29 @@
     "url": "https://github.com/author/library/issues"
   },
   "bin": {
-    "vanta": "./dist/index.mjs"
+    "vanta": "./dist/cli.mjs"
   },
   "exports": {
-    ".": "./dist/index.mjs",
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    },
     "./package.json": "./package.json"
   },
+  "types": "./dist/index.d.mts",
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsdown",
-    "start": "npx tsx src/index.ts",
-    "commit": "git-cz",
-    "dev": "tsdown --watch",
-    "test": "tsx --test tests/*.test.ts",
+    "build": "pnpm run build:cli",
+    "build:cli": "tsdown",
+    "watch:cli": "tsdown --watch",
+    "run:cli": "tsx src/cli.ts",
+    "run:cli:dist": "node dist/cli.mjs",
     "typecheck": "tsc --noEmit",
     "release": "bumpp",
-    "prepublishOnly": "pnpm run build"
+    "commit": "git-cz",
+    "prepublishOnly": "pnpm run typecheck && pnpm run build"
   },
   "config": {
     "commitizen": {
@@ -58,8 +63,7 @@
     "eslint": "^10.8.1",
     "tsdown": "^0.22.5",
     "tsx": "^4.23.12",
-    "typescript": "^7.0.2",
-    "vitest": "^4.1.10"
+    "typescript": "^7.0.2"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.116.0",

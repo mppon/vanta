@@ -8,13 +8,18 @@ Vanta 是一个 TypeScript/Node.js coding agent，包含模型协议适配、工
 
 ```text
 src/index.ts
-  -> ApplicationRuntime
+  -> createVantaHost
       -> ModelConfigStore
       -> SkillRegistry
       -> McpManager
       -> SessionManager
       -> SessionController
       -> VantaAgent
+      -> VantaApplication
+
+src/cli.ts
+  -> ApplicationRuntime
+      -> createVantaHost
       -> VantaUI
 ```
 
@@ -23,6 +28,13 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 ## 目录职责
 
 ### `src/index.ts`
+
+- 作为包入口，只负责导出 `createVantaHost`、`VantaApplication`、`ModelConfigStore` 及前端需要的类型。
+- 保持零副作用，导入这个入口不得启动 TUI、读取配置或创建 Agent。
+- 不导出 `ApplicationRuntime` 和 TUI 相关实现。
+- 不在这里注册工具、创建 Agent、读取 session 或实现 TUI 行为。
+
+### `src/cli.ts`
 
 - 只负责创建 `ApplicationRuntime`、调用 `start()` 和处理顶层异常。
 - 不在这里注册工具、创建 Agent、读取 session 或实现 TUI 行为。
@@ -185,10 +197,10 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 pnpm install
 ```
 
-- 从源码启动：
+- 从源码启动 CLI：
 
 ```bash
-pnpm start
+pnpm run run:cli
 ```
 
 - 类型检查：
@@ -203,10 +215,10 @@ pnpm run typecheck
 pnpm run build
 ```
 
-- 测试：
+- 运行构建产物：
 
 ```bash
-pnpm test
+pnpm run run:cli:dist
 ```
 
-当前仓库没有测试文件。代码变更完成后至少运行 `pnpm run typecheck` 和 `pnpm run build`。新增测试后再运行 `pnpm test`。
+本仓库没有测试。代码变更完成后至少运行 `pnpm run typecheck` 和 `pnpm run build`，改动入口或打包配置时再运行 `pnpm run run:cli:dist`。
