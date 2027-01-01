@@ -9,6 +9,7 @@ import {
 import chalk from 'chalk'
 import type { ModelInfo } from '../../../application'
 import { DynamicBorder } from '../shared/dynamicBorder'
+import { getSelectListTheme } from '../shared/theme'
 
 /** 在配置的模型列表中选择一个当前会话使用的模型。 */
 class ModelSelectorComponent extends Container implements Focusable {
@@ -34,13 +35,7 @@ class ModelSelectorComponent extends Container implements Focusable {
     this.addChild(new Spacer(1))
     this.addChild(new Text('Model', 1, 0))
     this.addChild(new Spacer(1))
-    this.selectList = new SelectList(items, items.length, {
-      selectedPrefix: text => chalk.cyan(text),
-      selectedText: text => chalk.cyan(text),
-      description: text => chalk.gray(text),
-      scrollInfo: text => chalk.gray(text),
-      noMatch: text => chalk.gray(text)
-    })
+    this.selectList = new SelectList(items, items.length, getSelectListTheme())
     const index = items.findIndex(item => item.value === currentId)
     if (index >= 0) this.selectList.setSelectedIndex(index)
     this.selectList.onSelect = item => onSelect(item.value)

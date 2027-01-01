@@ -9,6 +9,7 @@ import {
 import chalk from 'chalk'
 import type { ReasoningEffort } from '../../../application'
 import { DynamicBorder } from '../shared/dynamicBorder'
+import { getSelectListTheme } from '../shared/theme'
 
 const EFFORT_DESCRIPTIONS: Record<ReasoningEffort, string> = {
   low: 'Fast, lightweight reasoning',
@@ -52,13 +53,7 @@ class EffortSelectorComponent extends Container implements Focusable {
     this.selectList = new SelectList(
       effortItems,
       effortItems.length,
-      {
-        selectedPrefix: text => chalk.cyan(text),
-        selectedText: text => chalk.cyan(text),
-        description: text => chalk.gray(text),
-        scrollInfo: text => chalk.gray(text),
-        noMatch: text => chalk.gray(text)
-      }
+      getSelectListTheme()
     )
 
     /** 当前 effort 存在于候选项时，将其作为初始选中项。 */

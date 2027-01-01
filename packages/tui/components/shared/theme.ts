@@ -1,4 +1,4 @@
-import { type MarkdownTheme } from "@earendil-works/pi-tui";
+import { type MarkdownTheme, type SelectListTheme } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 
 const markdownTheme: MarkdownTheme = {
@@ -19,7 +19,21 @@ const markdownTheme: MarkdownTheme = {
   codeBlockIndent: "  "
 };
 
+// 选择器和自动补全列表共用的高亮配色，选中行统一用青色。
+const selectListTheme: SelectListTheme = {
+  selectedPrefix: (text: string) => chalk.cyan(text),
+  selectedText: (text: string) => chalk.cyan(text),
+  description: (text: string) => chalk.gray(text),
+  scrollInfo: (text: string) => chalk.gray(text),
+  noMatch: (text: string) => chalk.gray(text)
+};
+
 // 复用同一份主题配置，确保不同消息中的 Markdown 展示保持一致。
 export function getMarkdownTheme(): MarkdownTheme {
   return markdownTheme;
+}
+
+// 复用同一份列表主题，确保选择器与 slash command 菜单的选中行高亮一致。
+export function getSelectListTheme(): SelectListTheme {
+  return selectListTheme;
 }

@@ -9,6 +9,7 @@ import {
 import { type TUI } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 import { matchesBinding } from '../../keybindings'
+import { getSelectListTheme } from '../shared/theme'
 
 class EditorComponent extends Container {
   private readonly tui: TUI
@@ -50,13 +51,7 @@ class EditorComponent extends Container {
     this.onPasteClipboard = onPasteClipboard
     const editorTheme: EditorTheme = {
       borderColor: (text) => chalk.gray(text),
-      selectList: {
-        selectedPrefix: (text) => text,
-        selectedText: (text) => text,
-        description: (text) => text,
-        scrollInfo: (text) => text,
-        noMatch: (text) => text,
-      },
+      selectList: getSelectListTheme(),
     };
     this.editor = new Editor(tui, editorTheme);
     this.editor.setAutocompleteProvider(

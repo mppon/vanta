@@ -9,6 +9,7 @@ import {
 import chalk from 'chalk'
 import type { SessionSummary } from '../../../application'
 import { DynamicBorder } from '../shared/dynamicBorder'
+import { getSelectListTheme } from '../shared/theme'
 
 /** 标记当前 session 的符号，避免占用过多列宽。 */
 const CURRENT_SESSION_MARKER = '●'
@@ -52,13 +53,7 @@ export class SessionSelectorComponent extends Container implements Focusable {
     this.addChild(new Spacer(1))
     this.addChild(new Text('Sessions', 1, 0))
     this.addChild(new Spacer(1))
-    this.selectList = new SelectList(items, items.length, {
-      selectedPrefix: text => chalk.cyan(text),
-      selectedText: text => chalk.cyan(text),
-      description: text => chalk.gray(text),
-      scrollInfo: text => chalk.gray(text),
-      noMatch: text => chalk.gray(text)
-    })
+    this.selectList = new SelectList(items, items.length, getSelectListTheme())
     const index = items.findIndex(item => item.value === currentId)
     if (index >= 0) this.selectList.setSelectedIndex(index)
     this.selectList.onSelect = item => onSelect(item.value)

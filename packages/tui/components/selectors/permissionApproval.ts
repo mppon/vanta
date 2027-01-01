@@ -13,6 +13,7 @@ import type {
   PermissionApprovalRequest
 } from '../../../permission'
 import { DynamicBorder } from '../shared/dynamicBorder'
+import { getSelectListTheme } from '../shared/theme'
 
 /** 将权限动作转换为界面展示的英文标签。 */
 function actionLabel(action: PermissionAction): string {
@@ -85,13 +86,7 @@ class PermissionApprovalComponent extends Container implements Focusable {
     }
     this.addChild(new Spacer(1))
 
-    this.selectList = new SelectList(items, items.length, {
-      selectedPrefix: text => chalk.cyan(text),
-      selectedText: text => chalk.cyan(text),
-      description: text => chalk.gray(text),
-      scrollInfo: text => chalk.gray(text),
-      noMatch: text => chalk.gray(text)
-    })
+    this.selectList = new SelectList(items, items.length, getSelectListTheme())
     this.selectList.setSelectedIndex(items.length - 1)
     this.selectList.onSelect = item => onSelect(item.value as PermissionApprovalChoice)
     this.selectList.onCancel = onCancel

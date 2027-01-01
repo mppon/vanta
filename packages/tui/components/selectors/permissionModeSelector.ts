@@ -9,6 +9,7 @@ import {
 import chalk from 'chalk'
 import type { PermissionMode } from '../../../permission'
 import { DynamicBorder } from '../shared/dynamicBorder'
+import { getSelectListTheme } from '../shared/theme'
 
 /** 展示权限模式选择器并返回选中的模式。 */
 class PermissionModeSelectorComponent extends Container implements Focusable {
@@ -49,13 +50,7 @@ class PermissionModeSelectorComponent extends Container implements Focusable {
     this.addChild(new Spacer(1))
     this.addChild(new Text('Permissions', 1, 0))
     this.addChild(new Spacer(1))
-    this.selectList = new SelectList(items, items.length, {
-      selectedPrefix: text => chalk.cyan(text),
-      selectedText: text => chalk.cyan(text),
-      description: text => chalk.gray(text),
-      scrollInfo: text => chalk.gray(text),
-      noMatch: text => chalk.gray(text)
-    })
+    this.selectList = new SelectList(items, items.length, getSelectListTheme())
     const currentIndex = items.findIndex(item => item.value === currentMode)
     if (currentIndex >= 0) this.selectList.setSelectedIndex(currentIndex)
     this.selectList.onSelect = item => onSelect(item.value as PermissionMode)
