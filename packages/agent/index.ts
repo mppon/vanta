@@ -499,6 +499,5 @@ export type {
   NewSessionOptions,
   Session,
   SessionManagerOptions,
-  SessionStatus,
   SessionSummary
 } from './session'

@@ -4,7 +4,6 @@ import { resolve } from 'node:path'
 import {
   assertSessionId,
   getDefaultSessionDirectory,
-  isSessionStatus,
   metadataPath,
   SESSION_FORMAT_VERSION,
   writeJsonAtomically
@@ -39,7 +38,7 @@ export class SessionCatalog {
     assertSessionId(id)
     try {
       const value = JSON.parse(await readFile(metadataPath(this.rootDirectory, id), 'utf8')) as StoredMetadata
-      if (value.version !== SESSION_FORMAT_VERSION || value.id !== id || !isSessionStatus(value.status)) {
+      if (value.version !== SESSION_FORMAT_VERSION || value.id !== id) {
         throw new Error(`Invalid session metadata in ${metadataPath(this.rootDirectory, id)}.`)
       }
       return this.toSummary(value)
@@ -96,9 +95,10 @@ export class SessionCatalog {
     })
   }
 
-  /** 移除内部版本字段并返回公开元数据。 */
+  /** 移除内部版本字段和历史遗留字段，返回公开元数据。 */
   private toSummary(value: StoredMetadata): SessionSummary {
-    const { version: _version, ...summary } = value
+    const { version: _version, ...rest } = value
+    const { status: _status, ...summary } = rest as SessionSummary & { status?: unknown }
     return summary
   }
 }

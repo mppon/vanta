@@ -1,14 +1,11 @@
 /** 定义 session 元数据、消息快照和创建/fork 参数等共享类型。 */
 import type { ConversationMessage } from '../protocol'
 
-export type SessionStatus = 'active' | 'completed' | 'interrupted' | 'failed'
-
 export interface SessionSummary {
   id: string
   cwd: string
   createdAt: number
   updatedAt: number
-  status: SessionStatus
   preview: string
   title?: string
   modelId?: string

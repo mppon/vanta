@@ -7,7 +7,6 @@ import {
   assertSessionId,
   getDefaultSessionDirectory,
   isConversationMessage,
-  isSessionStatus,
   permissionsPath,
   SESSION_FORMAT_VERSION,
   transcriptPath
@@ -17,8 +16,7 @@ import type {
   SessionHistoryEntry,
   SessionMessageEntry,
   SessionPermissionGrant,
-  SessionPermissionState,
-  SessionStatus
+  SessionPermissionState
 } from './types'
 
 interface MessageRecord {
@@ -27,13 +25,6 @@ interface MessageRecord {
   id: string
   timestamp: number
   message: ConversationMessage
-}
-
-interface StatusRecord {
-  version: number
-  type: 'status'
-  timestamp: number
-  status: SessionStatus
 }
 
 interface CompactionRecord {
@@ -51,7 +42,7 @@ interface StoredPermissions {
   unknownTools: string[]
 }
 
-type SessionRecord = MessageRecord | StatusRecord | CompactionRecord
+type SessionRecord = MessageRecord | CompactionRecord
 
 /** 负责读写单个 session 的 JSONL transcript。 */
 export class SessionStore {
@@ -88,19 +79,6 @@ export class SessionStore {
       }
       await this.appendRecord(id, record)
       return this.toMessageEntry(record)
-    })
-  }
-
-  /** 追加一条 session 状态记录。 */
-  public async appendStatus(id: string, status: SessionStatus): Promise<void> {
-    await this.enqueue(id, async () => {
-      const record: StatusRecord = {
-        version: SESSION_FORMAT_VERSION,
-        type: 'status',
-        timestamp: Date.now(),
-        status
-      }
-      await this.appendRecord(id, record)
     })
   }
 
@@ -289,8 +267,6 @@ export class SessionStore {
         && isConversationMessage(record.message)
       ) {
         records.push(record as MessageRecord)
-      } else if (record.type === 'status' && isSessionStatus(record.status)) {
-        records.push(record as StatusRecord)
       } else if (
         record.type === 'compaction'
         && typeof (record as Partial<CompactionRecord>).id === 'string'

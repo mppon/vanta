@@ -12,7 +12,6 @@ import type {
   SessionCompactionEntry,
   SessionMessageEntry,
   SessionPermissionState,
-  SessionStatus,
   SessionSummary
 } from './types'
 import { messagePreview } from './paths'
@@ -47,7 +46,6 @@ export class SessionManager {
       cwd: this.cwd,
       createdAt: now,
       updatedAt: now,
-      status: 'active',
       preview: '',
       ...options
     }
@@ -87,15 +85,12 @@ export class SessionManager {
     await this.store.writePermissions(id, state)
   }
 
-  /** 追加消息并更新 session 预览和活跃状态。 */
+  /** 追加消息并更新 session 预览。 */
   public async appendMessage(id: string, message: ConversationMessage): Promise<SessionMessageEntry> {
     await this.resumeMetadata(id)
     const entry = await this.store.appendMessage(id, message)
     const preview = messagePreview(message)
-    await this.catalog.update(id, {
-      ...(preview ? { preview } : {}),
-      status: 'active'
-    })
+    await this.catalog.update(id, preview ? { preview } : {})
     return entry
   }
 
@@ -108,18 +103,8 @@ export class SessionManager {
     await this.resumeMetadata(id)
     const entry = await this.store.appendCompaction(id, summary, firstKeptEntryId)
     const preview = messagePreview({ role: 'user', content: summary })
-    await this.catalog.update(id, {
-      ...(preview ? { preview } : {}),
-      status: 'active'
-    })
+    await this.catalog.update(id, preview ? { preview } : {})
     return entry
-  }
-
-  /** 追加状态记录并更新 session 元数据状态。 */
-  public async setStatus(id: string, status: SessionStatus): Promise<void> {
-    await this.resumeMetadata(id)
-    await this.store.appendStatus(id, status)
-    await this.catalog.update(id, { status })
   }
 
   /** 复制指定 session 的消息历史并创建新的分支 session。 */
@@ -136,10 +121,7 @@ export class SessionManager {
     try {
       await this.store.copy(id, fork.metadata.id)
       const preview = source.messages.map(messagePreview).findLast(Boolean) ?? fork.metadata.preview
-      const metadata = await this.catalog.update(fork.metadata.id, {
-        ...(preview ? { preview } : {}),
-        status: 'active'
-      })
+      const metadata = await this.catalog.update(fork.metadata.id, preview ? { preview } : {})
       return {
         metadata,
         messages: [...source.messages],

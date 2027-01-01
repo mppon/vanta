@@ -4,7 +4,6 @@ import { rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { ConversationMessage, ContentBlock } from '../protocol'
-import type { SessionStatus } from './types'
 
 export const SESSION_FORMAT_VERSION = 1
 const SESSION_ID_PATTERN = /^[0-9a-f-]{36}$/i
@@ -75,14 +74,6 @@ export function isConversationMessage(value: unknown): value is ConversationMess
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const role = (value as { role?: unknown }).role
   return role === 'system' || role === 'user' || role === 'assistant' || role === 'tool'
-}
-
-/** 检查未知值是否是合法的 session 状态。 */
-export function isSessionStatus(value: unknown): value is SessionStatus {
-  return value === 'active'
-    || value === 'completed'
-    || value === 'interrupted'
-    || value === 'failed'
 }
 
 /** 通过临时文件和原子替换写入 JSON 元数据。 */

@@ -14,7 +14,6 @@ export type {
   SessionMessageEntry,
   SessionPermissionGrant,
   SessionPermissionState,
-  SessionStatus,
   SessionSummary
 } from './types'
 

@@ -105,7 +105,7 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 
 ### `packages/agent/session/`
 
-- `SessionCatalog` 负责 session 元数据，包括标题、预览、状态、模型、工作目录和更新时间。
+- `SessionCatalog` 负责 session 元数据，包括标题、预览、模型、工作目录和更新时间。
 - `SessionStore` 负责带 entry id 的 JSONL transcript、compaction record 的读取写入和串行化。
 - `SessionManager` 协调 Catalog 和 Store，提供新建、列出、显式恢复、追加消息、compaction record、fork 和删除。
 - `SessionController` 负责当前 session 的激活，并把 session 持久化能力绑定到 Agent。

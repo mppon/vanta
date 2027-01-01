@@ -16,9 +16,9 @@ function sessionLabel(session: SessionSummary, currentId?: string): string {
   return session.id === currentId ? `[current] ${label}` : label
 }
 
-/** 生成 session 选择器的状态和更新时间描述。 */
+/** 生成 session 选择器的更新时间描述。 */
 function sessionDescription(session: SessionSummary): string {
-  return `${session.status} · ${new Date(session.updatedAt).toLocaleString()}`
+  return new Date(session.updatedAt).toLocaleString()
 }
 
 /** 选择要恢复的历史 session。 */
