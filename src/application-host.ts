@@ -55,8 +55,10 @@ export class NoModelConfiguredError extends Error {
 /** 构建不依赖 TUI 的 Vanta 应用实例及其资源关闭流程。 */
 export async function createVantaHost(options: CreateVantaHostOptions = {}): Promise<VantaHost> {
   const cwd = resolve(options.cwd ?? process.cwd())
+  const warn = options.warn ?? console.warn
   const modelConfig = options.modelConfig ?? new ModelConfigStore()
-  const { models, selectedId } = modelConfig.load()
+  const { models, selectedId, invalid } = modelConfig.load()
+  for (const entry of invalid) warn(entry.message)
   if (!selectedId) throw new NoModelConfiguredError(modelConfig.path)
   const profile = models.find(model => model.id === selectedId)
   if (!profile) {
@@ -79,7 +81,7 @@ export async function createVantaHost(options: CreateVantaHostOptions = {}): Pro
   }
 
   try {
-    const mcpTools = await mcp.start(options.warn)
+    const mcpTools = await mcp.start(warn)
     const webTools = createWebTools()
     const permissions = await PermissionController.create(cwd)
     const toolManage = new ToolManage([
