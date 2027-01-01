@@ -10,15 +10,19 @@ import chalk from 'chalk'
 import type { SessionSummary } from '../../../application'
 import { DynamicBorder } from '../shared/dynamicBorder'
 
-/** 生成 session 选择器的主标题。 */
+/** 标记当前 session 的符号，避免占用过多列宽。 */
+const CURRENT_SESSION_MARKER = '●'
+
+/** 生成 session 选择器的主标题，当前 session 用符号和独立颜色区分。 */
 function sessionLabel(session: SessionSummary, currentId?: string): string {
   const label = session.title || session.preview || session.id
-  return session.id === currentId ? `[current] ${label}` : label
+  return session.id === currentId ? chalk.green(`${CURRENT_SESSION_MARKER} ${label}`) : label
 }
 
-/** 生成 session 选择器的更新时间描述。 */
-function sessionDescription(session: SessionSummary): string {
-  return new Date(session.updatedAt).toLocaleString()
+/** 生成 session 选择器的更新时间描述，当前 session 与主标题同色。 */
+function sessionDescription(session: SessionSummary, currentId?: string): string {
+  const description = new Date(session.updatedAt).toLocaleString()
+  return session.id === currentId ? chalk.green(description) : description
 }
 
 /** 选择要恢复的历史 session。 */
@@ -42,7 +46,7 @@ export class SessionSelectorComponent extends Container implements Focusable {
     const items: SelectItem[] = sessions.map(session => ({
       value: session.id,
       label: sessionLabel(session, currentId),
-      description: sessionDescription(session)
+      description: sessionDescription(session, currentId)
     }))
     this.addChild(new DynamicBorder())
     this.addChild(new Spacer(1))
