@@ -32,8 +32,21 @@ pnpm run typecheck
 pnpm run build
 ```
 
+## 打包
+
+打包前先在根目录执行 `pnpm run build`，桌面端通过 link 依赖核心产物的 `dist`。
+
+```bash
+cd apps/desktop
+pnpm run pack   # 只产出 dist/mac-arm64/Vanta.app
+pnpm run dist   # 产出安装包：mac dmg/zip，win nsis，linux AppImage
+```
+
+图标资源在 `build/`（`icon.png`、`icon.icns`、`icon.ico`、`icons/`），electron-builder 配置在 `package.json` 的 `build` 字段。
+
 ## 已知限制
 
 - 桌面端不提供模型、MCP、Skill 配置界面，配置仍由 `~/.vanta/agent` 下的文件维护。
-- 打包分发（electron-builder、签名、公证）尚未配置。
+- 未配置代码签名和公证，产物只能在本机运行，拷到其它 Mac 会被 Gatekeeper 拦截。
+- 只能在当前平台构建对应平台的目标（macOS 上已验证 dmg/zip）。
 - 从 Finder 启动时不会继承终端 PATH，Bash 工具和依赖 `npx` 的 MCP 服务器可能找不到命令。

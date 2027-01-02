@@ -8,7 +8,7 @@ Vanta 是一个 TypeScript/Node.js coding agent，包含模型协议适配、工
 
 ```text
 src/index.ts
-  -> createVantaHost
+  -> createVantaHost（src/application-host.ts）
       -> ModelConfigStore
       -> SkillRegistry
       -> McpManager
@@ -39,12 +39,17 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 - 只负责创建 `ApplicationRuntime`、调用 `start()` 和处理顶层异常。
 - 不在这里注册工具、创建 Agent、读取 session 或实现 TUI 行为。
 
+### `src/application-host.ts`
+
+- 提供 `createVantaHost`，负责组装应用依赖：ModelConfigStore、SkillRegistry、McpManager、SessionManager、SessionController、VantaAgent、PermissionController、ToolManage 和 VantaApplication。
+- 在这里注册全部工具（内置工具、MCP 工具和 Web 工具）。
+- 负责构建 System Prompt、创建模型客户端，并通过返回的 `shutdown` 关闭 Agent 请求、session 写队列和 MCP 连接。
+- 不实现 session 的创建、恢复、fork 细节，不实现 Provider 协议转换和工具执行逻辑。
+
 ### `src/application-runtime.ts`
 
-- 负责组装应用依赖和管理应用生命周期。
-- 创建模型客户端、工具管理器、Skill、MCP、SessionManager、SessionController、Agent 和 TUI。
-- 启动时创建一个新的 session，不自动加载最近的 session。
-- 负责关闭 Agent 请求和 MCP 连接。
+- 作为 CLI 运行时包装 `createVantaHost`，启动 `VantaUI` 并转发关闭操作。
+- 不在这里创建模型客户端、注册工具或组装其它依赖。
 - 不实现 session 的创建、恢复、fork 细节。具体操作交给 `SessionController`。
 - 不实现 Provider 协议转换、工具执行逻辑或 TUI 组件行为。
 
@@ -94,7 +99,14 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 - Agent 的上下文 entry 同时保留对应的 session entry id，压缩边界使用稳定 id 记录。
 - Agent 通过 `AgentSessionPersistence` 写入 session，不直接访问文件系统。
 - Agent 可以切换模型和 session，但只能在空闲状态切换。
+- 首轮对话正常结束后通过 `title.ts` 异步生成会话标题，并通过 `onTitleChanged` 通知界面；生成失败静默回退到 session preview。
 - Agent 不导入 Provider SDK，不直接调用 TUI，不负责 session 列表 UI。
+
+### `packages/agent/title.ts`
+
+- 根据首轮用户消息和助手文本，用当前模型生成不超过 6 个词的会话标题。
+- 清理模型输出（引号、标题前缀、空白）并限制长度；空响应按可重试错误少量重试。
+- 只返回标题文本，不写 session 文件，由 Agent 通过 `SessionManager.setTitle` 持久化。
 
 ### `packages/agent/compaction.ts` 和 `context-budget.ts`
 
@@ -107,10 +119,10 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 
 - `SessionCatalog` 负责 session 元数据，包括标题、预览、模型、工作目录和更新时间。
 - `SessionStore` 负责带 entry id 的 JSONL transcript、compaction record 的读取写入和串行化。
-- `SessionManager` 协调 Catalog 和 Store，提供新建、列出、显式恢复、追加消息、compaction record、fork 和删除。
-- `SessionController` 负责当前 session 的激活，并把 session 持久化能力绑定到 Agent。
+- `SessionManager` 协调 Catalog 和 Store，提供新建、列出、显式恢复、追加消息、compaction record、写入标题、fork 和删除。
+- `SessionController` 负责当前 session 的激活，并把消息、压缩和标题写入能力绑定到 Agent。
 - session 默认按工作目录隔离存储在 `~/.vanta/agent/sessions/` 下。
-- 启动时创建新 session，不自动恢复最近 session。
+- session 在首次发送消息前按需创建（`SessionController.ensure`），不自动恢复最近 session。
 - session 恢复必须通过显式操作，例如 `/resume`。
 - system prompt 不写入 transcript。恢复时使用当前运行环境重新生成 system prompt，再加载历史消息。
 - UI 不应直接访问 JSONL 文件，必须通过 `SessionController` 或 `SessionManager`。
@@ -124,7 +136,7 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 - 新增工具时需要：
   1. 在 `packages/tool/<tool-name>/` 定义工具。
   2. 在 `packages/tool/index.ts` 导出工具。
-  3. 在 `src/application-runtime.ts` 注册工具。
+  3. 在 `src/application-host.ts` 注册工具。
   4. 让 Prompt 从已注册工具定义自动生成工具说明。
 
 ### `packages/mcp/` 和 `packages/tool/mcp/`
@@ -147,14 +159,16 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 - TUI 负责消息展示、输入编辑器、Loader、Footer、选择器和 slash command。
 - TUI 通过 Agent 事件展示模型输出和工具调用，不直接调用 Provider SDK。
 - session 相关命令通过 `SessionController` 操作，不直接读取 session 文件。
-- 当前 session 命令包括：
+- 当前命令包括：
   - `/new`
   - `/resume`
   - `/fork`
+  - `/delete`
   - `/compact`
   - `/model`
   - `/effort`
-  - `/mcp`
+  - `/permissions`
+  - `/mcp` 和 `/mcp:<server>`
   - `/skill:<name>`
 - 新增 slash command 时，在 `apps/tui/commands/` 创建命令，并在 `apps/tui/index.ts` 注册。
 - 需要交互选择时，复用 `SelectorHost` 和对应的选择器组件。
@@ -165,7 +179,10 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 - `src/main/host-manager.ts` 管理每个工作区的应用实例，并把应用事件转发为 `src/shared/ipc.ts` 中定义的界面事件。
 - `src/renderer/` 只消费 IPC 事件和调用 preload 暴露的接口，不直接导入 Provider、工具或 session 存储实现。
 - 会话的新建、恢复、fork、删除通过主进程转给 `VantaApplication`，渲染进程不读取 JSONL 文件。
-- 新增界面事件时，同时修改 `shared/ipc.ts`、`main/host-manager.ts` 和 `renderer/src/lib/state.ts` 的事件处理。
+- 渲染进程支持 `/new`、`/resume`、`/fork`、`/delete`、`/compact`、`/model`、`/effort`、`/permissions`、`/mcp` 和 `/skill:<name>`，未知命令按普通消息发送。
+- 新增界面事件时，同时修改 `shared/ipc.ts`、`main/host-manager.ts` 和 `renderer/src/lib/state.ts` 的事件处理；需要触发列表刷新等副作用的，在 `App.tsx` 的事件回调里处理（例如 `sessions_changed` 会重新拉取会话列表）。
+- 使用 electron-builder 打包，配置在 `package.json` 的 `build` 字段：`pack` 只产出 `dist/mac-arm64/Vanta.app`，`dist` 产出 dmg/zip 等安装包。打包前需要先在根目录执行 `pnpm run build`。
+- 图标资源放在 `apps/desktop/build/`（`icon.png`、`icon.icns`、`icon.ico` 和 `icons/` 各尺寸 PNG），主进程通过 `../../build/icon.png?asset` 引用，macOS 用 `app.dock.setIcon` 设置 Dock 图标；页面 favicon 在 `src/renderer/public/favicon.png`。
 
 ## Session 和上下文规则
 
@@ -182,6 +199,7 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 - 修改统一消息结构时，先修改 `packages/agent/protocol/`，再同步 Agent、客户端、压缩和上下文预算模块。
 - 修改 session 存储格式时，修改 `packages/agent/session/`，不要在 Runtime 或 TUI 中直接处理文件。
 - 修改会话切换行为时，优先修改 `SessionController`，Runtime 只负责注入依赖。
+- 修改会话标题生成时，改 `packages/agent/title.ts` 和 Agent 的触发条件，写入走 `SessionManager.setTitle`，不要在界面层生成标题。
 - 修改模型流式展示时，修改 Agent 事件和 `apps/tui/`，不要让 Provider 客户端直接访问 UI。
 - 新增工具时遵循工具注册流程，不把工具实现放入 Agent 或 Runtime。
 - 修改 MCP 生命周期时集中在 `McpManager`，不要在命令组件中创建或关闭连接。
@@ -229,13 +247,27 @@ pnpm run build
 pnpm run run:cli:dist
 ```
 
-本仓库没有测试。代码变更完成后至少运行 `pnpm run typecheck` 和 `pnpm run build`，改动入口或打包配置时再运行 `pnpm run run:cli:dist`。
+- 桌面端类型检查与构建：
+
+```bash
+pnpm --dir apps/desktop run typecheck
+pnpm --dir apps/desktop run build
+```
+
+- 桌面端打包（先在根目录 `pnpm run build` 产出核心 `dist`）：
+
+```bash
+pnpm --dir apps/desktop run pack   # 只产出 dist/mac-arm64/Vanta.app
+pnpm --dir apps/desktop run dist   # 产出 dmg/zip 安装包
+```
+
+本仓库没有测试。核心改动完成后至少运行 `pnpm run typecheck` 和 `pnpm run build`，改动入口或打包配置时再运行 `pnpm run run:cli:dist`；改动桌面端时运行桌面端的 `typecheck` 和 `build`。
 
 ## 调试桌面端
 
-桌面端没有自动化测试，排查界面行为时用 Electron 的远程调试端口加 CDP 脚本，在渲染进程里直接执行 JS。
+桌面端没有自动化测试，排查界面行为时用 Electron 的远程调试端口加 CDP 脚本，在渲染进程里直接执行 JS。需要验证时启动一次实例，后续脚本复用同一个端口和实例，不要每测一次就重启一份；改动渲染进程后重新 `pnpm run build` 并刷新页面即可。
 
-- 构建后带上调试端口启动：
+- 构建后带上固定调试端口启动一次：
 
 ```bash
 cd apps/desktop
@@ -243,7 +275,7 @@ pnpm run build
 ./node_modules/.bin/electron . --remote-debugging-port=9222 > /tmp/vanta-desktop.log 2>&1 &
 ```
 
-窗口不是立刻可用的，先轮询 `http://127.0.0.1:9222/json`，看到 `type: "page"` 的目标再执行脚本。每次排查换一个端口，方便结束时用 `pkill -f "remote-debugging-port=<端口>"` 精确关掉自己启动的实例。
+窗口不是立刻可用的，先轮询 `http://127.0.0.1:9222/json`，看到 `type: "page"` 的目标再执行脚本。测试打包产物时用 `dist/mac-arm64/Vanta.app/Contents/MacOS/Vanta --remote-debugging-port=<端口>` 启动，并先 `env -u ELECTRON_RENDERER_URL` 清掉开发态注入的渲染地址，否则会加载开发服务器页面。
 
 - 在仓库外放一个执行脚本（Node 22 起自带全局 `fetch` 和 `WebSocket`，无需依赖）：
 
@@ -301,9 +333,9 @@ document.querySelector('button')?.click()
 ```
 
 - 结束前清理：
-  - `pkill -f "remote-debugging-port=<端口>"` 关掉自己启动的实例。
+  - 需要关掉实例时用 `pkill -f "remote-debugging-port=<端口>"`。
   - 桌面端和日常使用共用同一份 userData，`localStorage` 里的界面状态（例如 `vanta.sidebarCollapsed`）改动会保留，测完要改回原值。
-  - 测试造的会话用 `window.vanta.deleteSession(id, path)` 删除，避免污染 `~/.vanta/agent/sessions/`。
-  - 每次启动应用会新建一个空会话，这是现有行为，不属于测试残留。
+  - 测试优先用临时工作目录，避免污染真实工作区的会话；测试造的会话用 `window.vanta.deleteSession(id, path)` 或直接删除 `~/.vanta/agent/sessions/` 下对应的会话文件清理。
+  - 应用启动时不会自动创建会话，session 在首次发送消息时才创建。
 
 - 局限：脚本只能看 DOM 结构、尺寸和耗时，无法判断像素级显示效果。需要视觉确认时可以用 CDP 的 `Page.captureScreenshot` 截图后再看。
