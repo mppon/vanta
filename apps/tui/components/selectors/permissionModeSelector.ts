@@ -7,7 +7,7 @@ import {
   Text
 } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import type { PermissionMode } from '../../../permission'
+import type { PermissionMode } from '../../../../packages/permission'
 import { DynamicBorder } from '../shared/dynamicBorder'
 import { getSelectListTheme } from '../shared/theme'
 

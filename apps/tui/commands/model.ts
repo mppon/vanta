@@ -1,4 +1,4 @@
-import type { ModelInfo } from '../../application'
+import type { ModelInfo } from '../../../packages/application'
 import { ModelSelectorComponent } from '../components/selectors/modelSelector'
 import type { SelectorFactory } from '../components/selectors/selectorHost'
 import type { TuiCommand } from './types'

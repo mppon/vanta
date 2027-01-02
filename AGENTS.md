@@ -142,7 +142,7 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 - `LoadSkillTool` 负责向 Agent 暴露 Skill 加载能力。
 - Skill 不应修改 Agent、Provider 或 Session 状态。
 
-### `packages/tui/`
+### `apps/tui/`
 
 - TUI 负责消息展示、输入编辑器、Loader、Footer、选择器和 slash command。
 - TUI 通过 Agent 事件展示模型输出和工具调用，不直接调用 Provider SDK。
@@ -156,8 +156,16 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
   - `/effort`
   - `/mcp`
   - `/skill:<name>`
-- 新增 slash command 时，在 `packages/tui/commands/` 创建命令，并在 `packages/tui/index.ts` 注册。
+- 新增 slash command 时，在 `apps/tui/commands/` 创建命令，并在 `apps/tui/index.ts` 注册。
 - 需要交互选择时，复用 `SelectorHost` 和对应的选择器组件。
+
+### `apps/desktop/`
+
+- 桌面端是独立的 Electron 工作区包，通过 `vanta: link:../..` 复用 `createVantaHost`，不重复实现 Agent 行为。
+- `src/main/host-manager.ts` 管理每个工作区的应用实例，并把应用事件转发为 `src/shared/ipc.ts` 中定义的界面事件。
+- `src/renderer/` 只消费 IPC 事件和调用 preload 暴露的接口，不直接导入 Provider、工具或 session 存储实现。
+- 会话的新建、恢复、fork、删除通过主进程转给 `VantaApplication`，渲染进程不读取 JSONL 文件。
+- 新增界面事件时，同时修改 `shared/ipc.ts`、`main/host-manager.ts` 和 `renderer/src/lib/state.ts` 的事件处理。
 
 ## Session 和上下文规则
 
@@ -174,7 +182,7 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 - 修改统一消息结构时，先修改 `packages/agent/protocol/`，再同步 Agent、客户端、压缩和上下文预算模块。
 - 修改 session 存储格式时，修改 `packages/agent/session/`，不要在 Runtime 或 TUI 中直接处理文件。
 - 修改会话切换行为时，优先修改 `SessionController`，Runtime 只负责注入依赖。
-- 修改模型流式展示时，修改 Agent 事件和 `packages/tui/`，不要让 Provider 客户端直接访问 UI。
+- 修改模型流式展示时，修改 Agent 事件和 `apps/tui/`，不要让 Provider 客户端直接访问 UI。
 - 新增工具时遵循工具注册流程，不把工具实现放入 Agent 或 Runtime。
 - 修改 MCP 生命周期时集中在 `McpManager`，不要在命令组件中创建或关闭连接。
 

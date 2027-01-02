@@ -1,4 +1,4 @@
-import { VantaUI } from '../packages/tui'
+import { VantaUI } from '../apps/tui'
 import {
   createVantaHost,
   NoModelConfiguredError,

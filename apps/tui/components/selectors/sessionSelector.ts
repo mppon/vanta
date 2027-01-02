@@ -7,7 +7,7 @@ import {
   Text
 } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import type { SessionSummary } from '../../../application'
+import type { SessionSummary } from '../../../../packages/application'
 import { DynamicBorder } from '../shared/dynamicBorder'
 import { getSelectListTheme } from '../shared/theme'
 

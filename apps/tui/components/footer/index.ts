@@ -1,7 +1,7 @@
 import { truncateToWidth, visibleWidth, type Component } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import type { VantaApplication } from '../../../application'
-import type { PermissionMode } from '../../../permission'
+import type { VantaApplication } from '../../../../packages/application'
+import type { PermissionMode } from '../../../../packages/permission'
 import { GitBranchWatcher } from './utils'
 
 class Footer implements Component {

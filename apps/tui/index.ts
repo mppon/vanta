@@ -20,7 +20,7 @@ import {
   type ToolStartEvent,
   type UserMessage,
   type VantaApplication
-} from '../application'
+} from '../../packages/application'
 import { MessagesBoard } from './components/chat/MessagesBoard'
 import { PendingQueue } from './components/input/pendingQueue'
 import { EditorComponent } from './components/input/editorComponent'
@@ -38,12 +38,12 @@ import { createMcpCommands } from './commands/mcp'
 import { createPermissionsCommand } from './commands/permissions'
 import { createSkillCompletions } from './commands/skill'
 import { parseSubmission } from './commands/parse'
-import { isImageTooLargeError } from '../utils/image'
+import { isImageTooLargeError } from '../../packages/utils/image'
 import { readClipboardContent } from './image-clipboard'
 import type {
   PermissionApprovalChoice,
   PermissionApprovalRequest
-} from '../permission'
+} from '../../packages/permission'
 
 interface PendingImage {
   marker: string
@@ -630,4 +630,4 @@ export type {
   ModelInfo,
   ModelSettings,
   VantaApplication
-} from '../application'
+} from '../../packages/application'

@@ -11,7 +11,7 @@ import type {
   PermissionAction,
   PermissionApprovalChoice,
   PermissionApprovalRequest
-} from '../../../permission'
+} from '../../../../packages/permission'
 import { DynamicBorder } from '../shared/dynamicBorder'
 import { getSelectListTheme } from '../shared/theme'
 

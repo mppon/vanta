@@ -4,7 +4,7 @@ import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { assertImageSize, isImageTooLargeError, MAX_IMAGE_BYTES } from '../utils/image'
+import { assertImageSize, isImageTooLargeError, MAX_IMAGE_BYTES } from '../../packages/utils/image'
 
 const execFile = promisify(nodeExecFile)
 

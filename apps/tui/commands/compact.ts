@@ -1,4 +1,4 @@
-import type { VantaApplication } from '../../application'
+import type { VantaApplication } from '../../../packages/application'
 import type { TuiCommand } from './types'
 
 interface CompactCommandActions {

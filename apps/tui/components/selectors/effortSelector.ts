@@ -7,7 +7,7 @@ import {
   Text
 } from '@earendil-works/pi-tui'
 import chalk from 'chalk'
-import type { ReasoningEffort } from '../../../application'
+import type { ReasoningEffort } from '../../../../packages/application'
 import { DynamicBorder } from '../shared/dynamicBorder'
 import { getSelectListTheme } from '../shared/theme'
 
