@@ -30,6 +30,18 @@ interface ComposerProps {
   onNotice: (level: 'info' | 'error', content: string) => void
 }
 
+/** 展示一条排队中的消息，区分 steer 与 follow-up 并保留完整文本提示。 */
+function QueuedMessage({ label, content }: { label: 'steer' | 'follow-up'; content: string }) {
+  return (
+    <li className="flex items-baseline gap-2" title={content}>
+      <span className="shrink-0 rounded border border-border/70 px-1 text-[10px] uppercase tracking-wide text-muted">
+        {label}
+      </span>
+      <span className="truncate text-foreground/80">{content}</span>
+    </li>
+  )
+}
+
 interface PendingImage {
   marker: string
   image: ImageContentBlock
@@ -207,17 +219,23 @@ export function Composer({
     <div className="px-6 py-4">
       <div className="mx-auto w-full max-w-3xl">
         {pendingCount > 0 && (
-          <div className="mb-2 flex items-center gap-2 rounded-lg border border-border/70 bg-panel px-3 py-2 text-xs text-muted">
-            <span className="font-medium text-foreground">Queued</span>
-            <span className="truncate">
-              {queued.steering.length > 0 && `steer: ${queued.steering.length}`}
-              {queued.steering.length > 0 && queued.followUp.length > 0 && ' · '}
-              {queued.followUp.length > 0 && `follow-up: ${queued.followUp.length}`}
-            </span>
-            <Button variant="ghost" size="sm" className="ml-auto h-6 gap-1 px-2" onClick={onRestoreQueue}>
-              <ListRestart className="h-3 w-3" />
-              Restore to editor
-            </Button>
+          <div className="mb-2 rounded-lg border border-border/70 bg-panel px-3 py-2 text-xs text-muted">
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-foreground">Queued</span>
+              <span>{pendingCount}</span>
+              <Button variant="ghost" size="sm" className="ml-auto h-6 gap-1 px-2" onClick={onRestoreQueue}>
+                <ListRestart className="h-3 w-3" />
+                Restore to editor
+              </Button>
+            </div>
+            <ul className="mt-2 flex max-h-28 flex-col gap-1 overflow-y-auto">
+              {queued.steering.map((content, index) => (
+                <QueuedMessage key={`steer-${index}`} label="steer" content={content} />
+              ))}
+              {queued.followUp.map((content, index) => (
+                <QueuedMessage key={`follow-up-${index}`} label="follow-up" content={content} />
+              ))}
+            </ul>
           </div>
         )}
 
