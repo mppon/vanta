@@ -9,7 +9,9 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json"
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "pack": "electron-vite build && electron-builder --dir",
+    "dist": "electron-vite build && electron-builder"
   },
   "dependencies": {
     "vanta": "link:../.."
@@ -24,6 +26,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "highlight.js": "^11.13.0",
     "lucide-react": "^1.98.0",
@@ -37,5 +40,46 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.0",
     "vite": "^8.4.6"
+  },
+  "build": {
+    "appId": "com.vanta.desktop",
+    "productName": "Vanta",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "package.json",
+      "!node_modules/vanta/src/**",
+      "!node_modules/vanta/packages/**",
+      "!node_modules/vanta/apps/**",
+      "!node_modules/vanta/.vscode/**",
+      "!node_modules/vanta/AGENTS.md",
+      "!node_modules/vanta/tsconfig.json",
+      "!node_modules/vanta/tsdown.config.ts",
+      "!node_modules/vanta/pnpm-workspace.yaml"
+    ],
+    "mac": {
+      "icon": "build/icon.icns",
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "linux": {
+      "icon": "build/icons",
+      "category": "Development",
+      "target": [
+        "AppImage"
+      ]
+    }
   }
 }
