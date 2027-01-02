@@ -30,6 +30,8 @@ export interface UiState {
   /** 标记当前助手消息组是否已创建，决定下一个内容块是否另起一组。 */
   openAssistant: boolean
   nextId: number
+  /** 会话历史版本号，每次替换整段历史时递增。 */
+  historyVersion: number
 }
 
 /** 创建初始界面状态。 */
@@ -42,7 +44,8 @@ export function createInitialState(appState: AppState): UiState {
     queued: { steering: [], followUp: [] },
     approvals: [],
     openAssistant: false,
-    nextId: 1
+    nextId: 1,
+    historyVersion: 0
   }
 }
 
@@ -125,6 +128,7 @@ function applySessionSnapshot(state: UiState, history: readonly SessionHistoryEn
   return {
     ...state,
     items: buildHistoryItems(history),
+    historyVersion: state.historyVersion + 1,
     openAssistant: false,
     running: false,
     statusLine: null,

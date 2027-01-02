@@ -584,7 +584,7 @@ export function App() {
               onSelectPermissionMode={selectPermissionMode}
             />
 
-            <Conversation items={ui.items} running={running} statusLine={ui.statusLine} />
+            <Conversation items={ui.items} running={running} statusLine={ui.statusLine} historyVersion={ui.historyVersion} />
 
             <Composer
               key={activePath ?? 'none'}

@@ -1,8 +1,14 @@
 import { memo } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import { cn } from '@/lib/utils'
+
+type PluginList = NonNullable<Options['rehypePlugins']>
+
+const remarkPlugins: PluginList = [remarkGfm]
+// 只对带语言标注的代码块高亮，避免 highlight.js 对每个代码块做语言探测。
+const rehypePlugins: PluginList = [[rehypeHighlight, { ignoreMissing: true }]]
 
 const components: Components = {
   /** 拦截链接点击，交给主进程用系统浏览器打开。 */
@@ -30,8 +36,8 @@ export const Markdown = memo(function Markdown({ content, className }: MarkdownP
   return (
     <div className={cn('prose dark:prose-invert max-w-none markdown-body', className)}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}
+        remarkPlugins={remarkPlugins}
+        rehypePlugins={rehypePlugins}
         components={components}
       >
         {content}
