@@ -75,6 +75,8 @@ export async function createVantaHost(options: CreateVantaHostOptions = {}): Pro
     if (shutdownPromise) return shutdownPromise
     shutdownPromise = (async () => {
       agent?.abort()
+      // 先让排队中的 transcript 写入落盘，再断开 MCP 连接。
+      await sessions.flush()
       await mcp.close()
     })()
     return shutdownPromise

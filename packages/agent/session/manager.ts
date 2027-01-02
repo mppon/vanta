@@ -65,6 +65,11 @@ export class SessionManager {
     }
   }
 
+  /** 等待所有 session 的写入队列排空。 */
+  public async flush(): Promise<void> {
+    await this.store.flush()
+  }
+
   /** 列出当前项目可恢复的 session。 */
   public async list(): Promise<SessionSummary[]> {
     return await this.catalog.list()

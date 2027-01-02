@@ -1,5 +1,6 @@
 import type {
   ClientProtocol,
+  ContentBlock,
   ConversationMessage,
   ImageContentBlock,
   QueuedMessages,
@@ -35,6 +36,7 @@ export { formatSkillInvocation } from '../skill/invocation'
 
 export type {
   ClientProtocol,
+  ContentBlock,
   ConversationMessage,
   ImageContentBlock,
   McpServerStatus,

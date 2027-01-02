@@ -372,6 +372,11 @@ export class SessionStore {
     }
   }
 
+  /** 等待所有排队中的写入完成，用于退出前保证 transcript 落盘。 */
+  public async flush(): Promise<void> {
+    await Promise.all([...this.queues.values()])
+  }
+
   /** 串行化同一 session 的读写操作，避免记录交错。 */
   private async enqueue<T>(id: string, operation: () => Promise<T>): Promise<T> {
     const previous = this.queues.get(id) ?? Promise.resolve()

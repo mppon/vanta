@@ -36,6 +36,7 @@
     "watch:cli": "tsdown --watch",
     "run:cli": "tsx src/cli.ts",
     "run:cli:dist": "node dist/cli.mjs",
+    "dev:desktop": "pnpm --dir apps/desktop dev",
     "typecheck": "tsc --noEmit",
     "release": "bumpp",
     "commit": "git-cz",

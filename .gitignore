@@ -5,3 +5,4 @@ dist
 .env
 .vanta
 .pnpm-store
+apps/desktop/out

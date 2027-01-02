@@ -10,11 +10,12 @@ export {
   type LoadedModelConfig,
   type ModelEntry
 } from './config/models'
-export { VantaApplication } from '../packages/application'
+export { REASONING_EFFORTS, VantaApplication } from '../packages/application'
 export type {
   ApplicationInput,
   ApplicationListener,
   ApplicationQueueTarget,
+  ContentBlock,
   ContextUsage,
   ConversationMessage,
   ImageContentBlock,
@@ -22,6 +23,7 @@ export type {
   ModelInfo,
   ModelSettings,
   QueuedMessages,
+  ReasoningEffort,
   RetryEvent,
   Session,
   SessionHistoryEntry,

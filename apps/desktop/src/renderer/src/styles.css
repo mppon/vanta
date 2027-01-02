@@ -1,0 +1,188 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: oklch(0.985 0.002 260);
+  --panel: oklch(1 0 0);
+  --elevated: oklch(0.955 0.004 260);
+  --border: oklch(0.9 0.006 260);
+  --foreground: oklch(0.22 0.008 260);
+  --muted: oklch(0.5 0.012 260);
+  --accent: oklch(0.55 0.19 262);
+  --accent-soft: oklch(0.93 0.04 262);
+  --success: oklch(0.52 0.14 152);
+  --danger: oklch(0.55 0.2 25);
+  --warning: oklch(0.66 0.16 75);
+  --code-background: oklch(0.955 0.004 260);
+  --code-keyword: oklch(0.45 0.16 300);
+  --code-string: oklch(0.44 0.12 150);
+  --code-number: oklch(0.52 0.14 70);
+  --code-title: oklch(0.47 0.14 240);
+  color-scheme: light;
+}
+
+.dark {
+  --background: oklch(0.16 0.005 260);
+  --panel: oklch(0.19 0.006 260);
+  --elevated: oklch(0.23 0.008 260);
+  --border: oklch(0.3 0.01 260);
+  --foreground: oklch(0.95 0.004 260);
+  --muted: oklch(0.66 0.012 260);
+  --accent: oklch(0.68 0.16 262);
+  --accent-soft: oklch(0.32 0.06 262);
+  --success: oklch(0.72 0.15 152);
+  --danger: oklch(0.66 0.2 25);
+  --warning: oklch(0.78 0.15 75);
+  --code-background: oklch(0.13 0.005 260);
+  --code-keyword: oklch(0.78 0.14 300);
+  --code-string: oklch(0.8 0.12 150);
+  --code-number: oklch(0.8 0.13 70);
+  --code-title: oklch(0.78 0.12 240);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-panel: var(--panel);
+  --color-elevated: var(--elevated);
+  --color-border: var(--border);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+/* 统一关闭键盘焦点轮廓，界面各处都不再显示焦点环。 */
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible {
+  outline: none;
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklch, var(--border) 80%, transparent);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.markdown-body {
+  font-size: 0.8125rem;
+  line-height: 1.65;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.markdown-body > *:first-child {
+  margin-top: 0;
+}
+
+.markdown-body > *:last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body pre {
+  background-color: var(--code-background);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  font-size: 0.8rem;
+}
+
+.markdown-body :not(pre) > code {
+  background-color: var(--elevated);
+  color: var(--foreground);
+  border-radius: 0.3rem;
+  padding: 0.1rem 0.35rem;
+  font-size: 0.85em;
+}
+
+.markdown-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.markdown-body th,
+.markdown-body td {
+  border: 1px solid var(--border);
+  padding: 0.4rem 0.6rem;
+}
+
+.markdown-body a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.markdown-body blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 0.85rem;
+  color: var(--muted);
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal {
+  color: var(--code-keyword);
+}
+
+.hljs-string,
+.hljs-attr {
+  color: var(--code-string);
+}
+
+.hljs-number,
+.hljs-symbol {
+  color: var(--code-number);
+}
+
+.hljs-comment {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.hljs-title,
+.hljs-function {
+  color: var(--code-title);
+}
