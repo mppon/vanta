@@ -26,6 +26,7 @@ import { loadActiveWorkspace, saveActiveWorkspace } from '@/lib/active-workspace
 import { cn } from '@/lib/utils'
 import { ApprovalDialog } from './ApprovalDialog'
 import { Composer, type CommandSuggestion } from './Composer'
+import { ConfirmDialog } from './ConfirmDialog'
 import { Conversation } from './Conversation'
 import {
   EffortPickerDialog,
@@ -41,6 +42,15 @@ import { Button } from './ui/button'
 const EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
 type DialogKind = 'model' | 'effort' | 'permission' | 'mcp' | 'sessions' | null
+
+/** 等待二次确认的删除目标。 */
+interface PendingDelete {
+  path: string
+  id: string
+  label: string
+  /** 从会话选择器发起时，确认结束后回到选择器列表。 */
+  fromPicker: boolean
+}
 
 /** 单个已打开工作区在渲染进程保存的全部状态。 */
 interface WorkspaceEntry {
@@ -80,6 +90,7 @@ export function App() {
   const [mcps, setMcps] = useState<McpServerSnapshot[]>([])
   const [hostError, setHostError] = useState<HostError | null>(null)
   const [dialog, setDialog] = useState<DialogKind>(null)
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null)
   const [themePreference, setThemePreference] = useState<ThemePreference>(loadThemePreference)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed)
   const refreshSignatures = useRef(new Map<string, string>())
@@ -387,10 +398,7 @@ export function App() {
         return true
       case 'delete':
         if (argument) {
-          await runSessionAction(async (target) => {
-            await window.vanta.deleteSession(argument, target)
-            notice('info', `Deleted session ${argument}.`)
-          })
+          requestDelete(path, argument)
         } else {
           await guard(async () => {
             await refreshSessions(path)
@@ -526,12 +534,42 @@ export function App() {
     })
   }, [guard])
 
-  /** 删除指定工作区下的会话。 */
-  const deleteAt = useCallback((path: string, id: string) => {
+  /** 取出会话在确认弹窗里展示的名称或预览文本。 */
+  const describeSession = useCallback((path: string, id: string): string => {
+    const entry = entries.find(item => item.info.path === path)
+    const session = entry?.sessions.find(item => item.id === id)
+    return session?.title || session?.preview || id
+  }, [entries])
+
+  /** 打开删除确认弹窗，确认前不执行删除。 */
+  const requestDelete = useCallback((path: string, id: string, fromPicker = false) => {
+    setPendingDelete({ path, id, label: describeSession(path, id), fromPicker })
+  }, [describeSession])
+
+  /** 关闭删除确认弹窗，从选择器发起时回到会话列表。 */
+  const cancelDelete = useCallback(() => {
+    const target = pendingDelete
+    setPendingDelete(null)
+    if (target?.fromPicker) setDialog('sessions')
+  }, [pendingDelete])
+
+  /** 用户确认后执行删除并刷新会话列表，从选择器发起时回到会话列表。 */
+  const confirmDelete = useCallback(() => {
+    const target = pendingDelete
+    if (!target) return
+    setPendingDelete(null)
+    if (target.fromPicker) setDialog('sessions')
     void guard(async () => {
-      await window.vanta.deleteSession(id, path)
+      await window.vanta.deleteSession(target.id, target.path)
+      // 删除非当前会话不会触发会话切换事件，这里主动刷新列表避免残留旧条目。
+      await refreshSessions(target.path)
     })
-  }, [guard])
+  }, [guard, pendingDelete, refreshSessions])
+
+  /** 请求删除指定工作区下的会话。 */
+  const deleteAt = useCallback((path: string, id: string) => {
+    requestDelete(path, id)
+  }, [requestDelete])
 
   const sidebarWorkspaces = useMemo<SidebarWorkspace[]>(() => entries.map(entry => ({
     path: entry.info.path,
@@ -678,9 +716,22 @@ export function App() {
           void runSessionAction(path => window.vanta.forkSession(id, path))
         }}
         onDelete={(id) => {
-          void runSessionAction(path => window.vanta.deleteSession(id, path))
+          if (!activePath) return
+          setDialog(null)
+          requestDelete(activePath, id, true)
         }}
         onClose={() => setDialog(null)}
+      />
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="Delete session"
+        description={pendingDelete
+          ? `This will permanently delete “${pendingDelete.label}”. This cannot be undone.`
+          : ''}
+        confirmLabel="Delete"
+        onConfirm={confirmDelete}
+        onCancel={cancelDelete}
       />
     </div>
   )
