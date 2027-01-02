@@ -7,7 +7,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type SetStateAction
 } from 'react'
-import { ArrowUp, Image as ImageIcon, ListRestart, Square, X } from 'lucide-react'
+import { ArrowUp, ListRestart, Square, X } from 'lucide-react'
 import type { ImageContentBlock } from 'vanta'
 import type { QueuedSnapshot } from '../../../shared/ipc'
 import { cn } from '@/lib/utils'
@@ -244,13 +244,18 @@ export function Composer({
             {images.map(item => (
               <span
                 key={item.marker}
-                className="flex items-center gap-1.5 rounded-md border border-border/70 bg-panel px-2 py-1 text-[11px] text-muted"
+                className="group relative overflow-hidden rounded-md border border-border/70 bg-panel"
+                title={item.marker}
               >
-                <ImageIcon className="h-3 w-3" />
-                {item.marker}
+                <img
+                  src={`data:${item.image.mimeType};base64,${item.image.data}`}
+                  alt={item.marker}
+                  className="h-14 w-14 object-cover"
+                />
                 <button
                   type="button"
-                  className="text-muted transition-colors hover:text-foreground"
+                  className="absolute right-1 top-1 rounded-full bg-black/60 p-0.5 text-white transition-colors hover:bg-black/80"
+                  title={`Remove ${item.marker}`}
                   onClick={() => {
                     setImages(previous => previous.filter(entry => entry.marker !== item.marker))
                     setText(previous => previous.replace(item.marker, '').replace(/\s+/g, ' ').trimStart())

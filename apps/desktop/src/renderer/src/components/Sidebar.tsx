@@ -176,7 +176,7 @@ export function Sidebar({
                   inert={!expanded}
                 >
                   <div className="min-h-0 overflow-hidden">
-                    <div className="ml-3 border-l border-border/60 pl-2">
+                    <div className="ml-3 pl-2">
                       {workspace.sessions.length === 0 && (
                         <p className="py-1.5 pl-2 text-[11px] text-muted/80">No sessions yet.</p>
                       )}
