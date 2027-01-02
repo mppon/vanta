@@ -161,8 +161,10 @@ export interface VantaBridge {
   readClipboardImage(): Promise<{ data: string; mimeType: string } | null>
   /** 用系统默认方式打开外部链接。 */
   openExternal(url: string): Promise<void>
-  /** 从 session 元数据推断出现过的工作区路径，按最近使用排序。 */
+  /** 返回已保存的工作区路径列表。 */
   listWorkspaces(): Promise<string[]>
+  /** 关闭工作区并把它从列表移除，保留已有 session。 */
+  removeWorkspace(path: string): Promise<void>
   /** 订阅主进程事件，返回取消订阅函数。 */
   onEvent(listener: (event: WorkspaceEvent) => void): () => void
 }

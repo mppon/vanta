@@ -34,6 +34,7 @@ const api: VantaBridge = {
   readClipboardImage: () => invoke('vanta:read-clipboard-image'),
   openExternal: url => invoke('vanta:open-external', url),
   listWorkspaces: () => invoke('vanta:list-workspaces'),
+  removeWorkspace: path => invoke('vanta:remove-workspace', path),
   onEvent: (listener) => {
     const handler = (_event: unknown, payload: Parameters<typeof listener>[0]) => {
       listener(payload)

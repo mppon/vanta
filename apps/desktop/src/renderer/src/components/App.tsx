@@ -52,6 +52,13 @@ interface PendingDelete {
   fromPicker: boolean
 }
 
+/** 等待二次确认的关闭工作区目标。 */
+interface PendingClose {
+  path: string
+  name: string
+  sessions: number
+}
+
 /** 单个已打开工作区在渲染进程保存的全部状态。 */
 interface WorkspaceEntry {
   info: WorkspaceInfo
@@ -91,6 +98,7 @@ export function App() {
   const [hostError, setHostError] = useState<HostError | null>(null)
   const [dialog, setDialog] = useState<DialogKind>(null)
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null)
+  const [pendingClose, setPendingClose] = useState<PendingClose | null>(null)
   const [themePreference, setThemePreference] = useState<ThemePreference>(loadThemePreference)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed)
   const refreshSignatures = useRef(new Map<string, string>())
@@ -572,6 +580,35 @@ export function App() {
     requestDelete(path, id)
   }, [requestDelete])
 
+  /** 打开关闭工作区确认弹窗，确认前不释放实例也不改配置。 */
+  const requestCloseWorkspace = useCallback((path: string) => {
+    const entry = entries.find(item => item.info.path === path)
+    if (!entry || entry.ui.running) return
+    setPendingClose({ path, name: entry.info.name, sessions: entry.sessions.length })
+  }, [entries])
+
+  /** 关闭工作区确认弹窗。 */
+  const cancelCloseWorkspace = useCallback(() => {
+    setPendingClose(null)
+  }, [])
+
+  /** 用户确认后关闭工作区：从列表移除并释放实例，已有会话保留在磁盘上。 */
+  const confirmCloseWorkspace = useCallback(() => {
+    const target = pendingClose
+    if (!target) return
+    setPendingClose(null)
+    const path = target.path
+    void guard(async () => {
+      await window.vanta.removeWorkspace(path)
+      refreshSignatures.current.delete(path)
+      const remaining = entries.filter(entry => entry.info.path !== path)
+      setEntries(remaining)
+      setActivePath(previous => (previous === path ? remaining[0]?.info.path ?? null : previous))
+      setDialog(null)
+      setPendingDelete(previous => (previous?.path === path ? null : previous))
+    })
+  }, [entries, guard, pendingClose])
+
   const sidebarWorkspaces = useMemo<SidebarWorkspace[]>(() => entries.map(entry => ({
     path: entry.info.path,
     name: entry.info.name,
@@ -599,6 +636,7 @@ export function App() {
           onSelectWorkspace={selectWorkspace}
           onAddWorkspace={() => void openFolder()}
           onNewSession={newSessionAt}
+          onCloseWorkspace={requestCloseWorkspace}
           onResume={resumeAt}
           onFork={forkAt}
           onDelete={deleteAt}
@@ -733,6 +771,18 @@ export function App() {
         confirmLabel="Delete"
         onConfirm={confirmDelete}
         onCancel={cancelDelete}
+      />
+
+      <ConfirmDialog
+        open={pendingClose !== null}
+        title="Close workspace"
+        description={pendingClose
+          ? `“${pendingClose.name}” will be removed from the workspace list. Its ${pendingClose.sessions} session${pendingClose.sessions === 1 ? '' : 's'} stay on disk and show up again when you reopen this folder.`
+          : ''}
+        confirmLabel="Close workspace"
+        confirmVariant="default"
+        onConfirm={confirmCloseWorkspace}
+        onCancel={cancelCloseWorkspace}
       />
     </div>
   )

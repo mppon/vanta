@@ -179,6 +179,7 @@ Agent 内部只使用 `packages/agent/protocol` 中的统一消息和事件类�
 - `src/main/host-manager.ts` 管理每个工作区的应用实例，并把应用事件转发为 `src/shared/ipc.ts` 中定义的界面事件。
 - `src/renderer/` 只消费 IPC 事件和调用 preload 暴露的接口，不直接导入 Provider、工具或 session 存储实现。
 - 会话的新建、恢复、fork、删除通过主进程转给 `VantaApplication`，渲染进程不读取 JSONL 文件。
+- 工作区列表由 `src/main/workspace-store.ts` 维护在 `~/.vanta/agent/workspaces.json`，从 session 元数据推导的旧做法已废弃。打开工作区时记录路径（已存在则不调整顺序），关闭工作区时移除条目并释放实例，该工作区已有的 session 文件保留；列出时清理已不存在的目录。
 - 渲染进程支持 `/new`、`/resume`、`/fork`、`/delete`、`/compact`、`/model`、`/effort`、`/permissions`、`/mcp` 和 `/skill:<name>`，未知命令按普通消息发送。
 - 新增界面事件时，同时修改 `shared/ipc.ts`、`main/host-manager.ts` 和 `renderer/src/lib/state.ts` 的事件处理；需要触发列表刷新等副作用的，在 `App.tsx` 的事件回调里处理（例如 `sessions_changed` 会重新拉取会话列表）。
 - 使用 electron-builder 打包，配置在 `package.json` 的 `build` 字段：`pack` 只产出 `dist/mac-arm64/Vanta.app`，`dist` 产出 dmg/zip 等安装包。打包前需要先在根目录执行 `pnpm run build`。

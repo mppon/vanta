@@ -4,7 +4,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell } fr
 import type { PermissionApprovalChoice, ReasoningEffort } from 'vanta'
 import appIcon from '../../build/icon.png?asset'
 import { HostManager } from './host-manager'
-import { listSessionWorkspaces } from './session-workspaces'
+import { listWorkspacePaths } from './workspace-store'
 import type { HostEvent, SubmitPayload, WorkspaceOpenResult } from '../shared/ipc'
 
 const currentDir = dirname(fileURLToPath(import.meta.url))
@@ -82,7 +82,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle('vanta:get-mcp-statuses', (_event, path?: string) => manager.getMcpStatuses(path))
   ipcMain.handle('vanta:list-skills', (_event, path?: string) => manager.listSkills(path))
   ipcMain.handle('vanta:read-clipboard-image', () => readClipboardImage())
-  ipcMain.handle('vanta:list-workspaces', () => listSessionWorkspaces())
+  ipcMain.handle('vanta:list-workspaces', () => listWorkspacePaths())
+  ipcMain.handle('vanta:remove-workspace', (_event, path: string) => manager.removeWorkspace(path))
   ipcMain.handle('vanta:open-external', async (_event, url: string) => {
     if (!/^https?:\/\//i.test(url)) return
     await shell.openExternal(url)

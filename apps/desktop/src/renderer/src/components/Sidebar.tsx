@@ -7,7 +7,8 @@ import {
   Loader2,
   MessageSquare,
   Plus,
-  Trash2
+  Trash2,
+  X
 } from 'lucide-react'
 import type { SessionSummary } from 'vanta'
 import { cn } from '@/lib/utils'
@@ -29,6 +30,7 @@ interface SidebarProps {
   onSelectWorkspace: (path: string) => void
   onAddWorkspace: () => void
   onNewSession: (path: string) => void
+  onCloseWorkspace: (path: string) => void
   onResume: (path: string, id: string) => void
   onFork: (path: string, id: string) => void
   onDelete: (path: string, id: string) => void
@@ -54,6 +56,7 @@ export function Sidebar({
   onSelectWorkspace,
   onAddWorkspace,
   onNewSession,
+  onCloseWorkspace,
   onResume,
   onFork,
   onDelete
@@ -155,16 +158,28 @@ export function Sidebar({
                     )}
                   </button>
                   {hovered && (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="h-5 w-5 shrink-0"
-                      title={workspace.running ? 'Wait for the current run to finish' : 'New session in this workspace'}
-                      disabled={workspace.running}
-                      onClick={() => createSessionIn(workspace.path)}
-                    >
-                      <Plus className="h-3 w-3" />
-                    </Button>
+                    <span className="flex shrink-0 items-center gap-0.5">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="h-5 w-5 shrink-0"
+                        title={workspace.running ? 'Wait for the current run to finish' : 'New session in this workspace'}
+                        disabled={workspace.running}
+                        onClick={() => createSessionIn(workspace.path)}
+                      >
+                        <Plus className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="h-5 w-5 shrink-0"
+                        title={workspace.running ? 'Wait for the current run to finish' : 'Close workspace (keeps sessions)'}
+                        disabled={workspace.running}
+                        onClick={() => onCloseWorkspace(workspace.path)}
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </span>
                   )}
                 </div>
 

@@ -12,6 +12,7 @@ import {
   type VantaApplication,
   type VantaHost
 } from 'vanta'
+import { forgetWorkspace, rememberWorkspace } from './workspace-store'
 import type {
   AppState,
   ApprovalAction,
@@ -112,6 +113,7 @@ class HostManager {
     const existing = this.instances.get(cwd)
     if (existing) {
       this.activePath = cwd
+      await rememberWorkspace(cwd)
       this.emitState(existing)
       return { ok: true, state: this.getState(cwd) }
     }
@@ -123,6 +125,7 @@ class HostManager {
       })
       this.attach(host)
       this.activePath = cwd
+      await rememberWorkspace(cwd)
       return { ok: true, state: this.getState(cwd) }
     } catch (error) {
       const failure: HostError = error instanceof NoModelConfiguredError
@@ -462,6 +465,17 @@ class HostManager {
     const instance = this.requireInstance(path)
     instance.application.setPermissionMode(mode)
     this.emitState(instance)
+  }
+
+  /** 关闭工作区并把它从工作区列表移除，不删除该工作区的 session。 */
+  public async removeWorkspace(path: string): Promise<void> {
+    const cwd = resolve(path)
+    const instance = this.instances.get(cwd)
+    if (instance?.application.isRunning) {
+      throw new Error('Cannot close a workspace while the agent is running.')
+    }
+    await forgetWorkspace(cwd)
+    await this.closeWorkspace(cwd)
   }
 
   /** 关闭指定或当前工作区并释放 Agent 与 MCP 资源。 */
