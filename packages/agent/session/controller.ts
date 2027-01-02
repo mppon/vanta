@@ -22,8 +22,10 @@ interface SessionAgent {
 
 interface SessionAgentPersistence {
   id: string
+  title?: string
   appendMessage(message: ConversationMessage): Promise<SessionMessageEntry>
   appendCompaction(summary: string, firstKeptEntryId: string): Promise<SessionCompactionEntry>
+  setTitle(title: string): Promise<void>
 }
 
 /** 协调 SessionManager 与 Agent，负责当前 session 的切换和分支操作。 */
@@ -103,7 +105,9 @@ export class SessionController {
     this.currentSession = session
     this.agent.switchSession({
       id: session.metadata.id,
+      title: session.metadata.title,
       appendMessage: message => this.manager.appendMessage(session.metadata.id, message),
+      setTitle: title => this.manager.setTitle(session.metadata.id, title),
       appendCompaction: (summary, firstKeptEntryId) => this.manager.appendCompaction(
         session.metadata.id,
         summary,

@@ -99,6 +99,8 @@ export interface ApplicationListener {
   onUserMessageDequeued?: (message: UserMessage) => void
   /** 当前会话完成压缩。 */
   onCompacted?: (summary: string) => void
+  /** 当前会话标题更新。 */
+  onTitleChanged?: (title: string) => void
   /** 直接提交的用户消息即将运行。 */
   onUserMessageSubmitted?: (message: UserMessage) => void
   /** 空闲提交期间 Skill 正文加载状态变化。 */

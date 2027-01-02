@@ -293,6 +293,9 @@ export function reduceHostEvent(state: UiState, event: HostEvent): UiState {
     }
     case 'run_finished':
       return { ...state, running: false, statusLine: null, approvals: [] }
+    case 'sessions_changed':
+      // 只用于触发会话列表刷新，界面状态本身不变。
+      return state
     case 'session_changed':
       return applySessionSnapshot(state, event.session.history)
     case 'notice':

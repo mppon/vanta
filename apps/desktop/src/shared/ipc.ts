@@ -105,6 +105,7 @@ export type HostEvent =
   | { type: 'user_submitted'; content: string; images?: ImageContentBlock[] }
   | { type: 'user_dequeued'; content: string; images?: ImageContentBlock[] }
   | { type: 'compacted' }
+  | { type: 'sessions_changed' }
   | { type: 'run_finished' }
   | { type: 'session_changed'; session: SessionSnapshot }
   | { type: 'state'; state: AppState }

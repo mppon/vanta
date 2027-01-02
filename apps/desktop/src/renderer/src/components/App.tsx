@@ -181,6 +181,7 @@ export function App() {
       setActivePath(previous => previous ?? info.path)
     })
     const unsubscribe = window.vanta.onEvent(({ workspace: workspacePath, event }) => {
+      if (event.type === 'sessions_changed') void refreshSessions(workspacePath)
       setEntries(previous => previous.map(entry => (
         entry.info.path === workspacePath
           ? { ...entry, ui: reduceHostEvent(entry.ui, event) }
@@ -191,7 +192,7 @@ export function App() {
       active = false
       unsubscribe()
     }
-  }, [])
+  }, [refreshSessions])
 
   useEffect(() => {
     const preferred = loadActiveWorkspace()

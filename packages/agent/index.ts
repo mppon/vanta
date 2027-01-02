@@ -12,6 +12,7 @@ import {
   ModelError
 } from './protocol'
 import { compactionMessages, type CompactionResult } from './compaction'
+import { generateSessionTitle } from './title'
 import { streamWithRetry, type RetryEvent } from './retry'
 import { AgentState } from './state'
 import type {
@@ -29,10 +30,14 @@ type VantAgentOptions = {
 
 export interface AgentSessionPersistence {
   id: string
+  /** 当前 session 已保存的标题，存在时不再自动生成。 */
+  title?: string
   /** 追加一条消息到当前 session 并返回 entry id。 */
   appendMessage(message: ConversationMessage): Promise<SessionMessageEntry>
   /** 追加压缩记录并保存摘要和第一条保留消息的 entry id。 */
   appendCompaction(summary: string, firstKeptEntryId: string): Promise<SessionCompactionEntry>
+  /** 写入自动生成的 session 标题。 */
+  setTitle?(title: string): Promise<void>
 }
 
 type ToolStartEvent = {
@@ -66,6 +71,7 @@ interface AgentListener {
   onQueueChanged?: (queued: QueuedMessages) => void
   onUserMessageDequeued?: (message: UserMessage) => void
   onCompacted?: (summary: string) => void
+  onTitleChanged?: (title: string) => void
 }
 
 class VantaAgent {
@@ -416,7 +422,10 @@ class VantaAgent {
         if (toolCalls.length === 0) {
           // 轮末优先处理 steering，其次才取 follow-up，都没有才结束。
           if (this.steeringQueue.length > 0) continue
-          if (!await this.dequeueFollowUp()) break
+          if (!await this.dequeueFollowUp()) {
+            void this.requestSessionTitle(signal)
+            break
+          }
           continue
         }
       }
@@ -425,6 +434,24 @@ class VantaAgent {
       this.state.finish()
       // 任何结束路径都清空队列，避免未发送的消息带到下一次运行。
       this.clearQueuedMessages()
+    }
+  }
+
+  /** 首轮对话结束后异步生成会话标题，失败时保持会话预览。 */
+  private async requestSessionTitle(signal: AbortSignal): Promise<void> {
+    const session = this.session
+    if (!session?.setTitle || session.title) return
+    if (this.messages.filter(message => message.role === 'user').length !== 1) return
+    const messages = [...this.messages]
+    const client = this.client
+    try {
+      const title = await generateSessionTitle(messages, client, signal)
+      if (!title) return
+      await session.setTitle(title)
+      session.title = title
+      this.listeners.forEach(listener => listener.onTitleChanged?.(title))
+    } catch {
+      // 标题生成失败不影响会话本身，列表继续显示预览文本。
     }
   }
 

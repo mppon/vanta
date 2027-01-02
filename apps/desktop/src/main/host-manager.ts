@@ -192,6 +192,7 @@ class HostManager {
         this.emitState(instance)
       },
       onCompacted: () => emit({ type: 'compacted' }),
+      onTitleChanged: () => emit({ type: 'sessions_changed' }),
       onUserMessageSubmitted: (message) => {
         emit({ type: 'user_submitted', content: message.content, images: message.images })
         this.emitState(instance)

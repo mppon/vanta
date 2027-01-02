@@ -99,6 +99,13 @@ export class SessionManager {
     return entry
   }
 
+  /** 写入自动生成的会话标题，已有标题（例如 fork 后缀）时不覆盖。 */
+  public async setTitle(id: string, title: string): Promise<void> {
+    const metadata = await this.resumeMetadata(id)
+    if (metadata.title) return
+    await this.catalog.update(id, { title })
+  }
+
   /** 追加压缩记录并更新 session 摘要预览。 */
   public async appendCompaction(
     id: string,
