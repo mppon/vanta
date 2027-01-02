@@ -2,6 +2,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import type { PermissionApprovalChoice, ReasoningEffort } from 'vanta'
+import appIcon from '../../build/icon.png?asset'
 import { HostManager } from './host-manager'
 import { listSessionWorkspaces } from './session-workspaces'
 import type { HostEvent, SubmitPayload, WorkspaceOpenResult } from '../shared/ipc'
@@ -120,6 +121,7 @@ function createWindow(): void {
     minHeight: 560,
     show: false,
     title: 'Vanta',
+    icon: appIcon,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#101113' : '#fbfbfc',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 16, y: (TITLE_BAR_HEIGHT - TRAFFIC_LIGHT_HEIGHT) / 2 },
@@ -146,6 +148,8 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  // macOS 开发态 Dock 图标取自 Electron 默认包，需要显式替换。
+  if (process.platform === 'darwin') app.dock?.setIcon(appIcon)
   registerIpcHandlers()
   createWindow()
   app.on('activate', () => {
