@@ -11,7 +11,10 @@ import {
 export const DEFAULT_MAX_MODEL_RETRIES = 4
 
 /** 首次重试的基础延迟。 */
-export const BASE_RETRY_DELAY_MS = 200
+export const BASE_RETRY_DELAY_MS = 1_000
+
+/** 单次本地退避延迟的上限，避免指数增长后等待过久。 */
+export const MAX_RETRY_DELAY_MS = 30_000
 
 const RETRY_JITTER_MIN = 0.9
 const RETRY_JITTER_MAX = 1.1
@@ -33,10 +36,10 @@ export interface RetryOptions {
   onRetry?: (event: RetryEvent) => void
 }
 
-/** 计算第 n 次重试的指数退避时间，带 0.9 到 1.1 的随机抖动。 */
+/** 计算第 n 次重试的指数退避时间，上限封顶后带 0.9 到 1.1 的随机抖动。 */
 export function calculateBackoffDelayMs(retryNumber: number): number {
   const exponent = Math.max(0, retryNumber - 1)
-  const base = BASE_RETRY_DELAY_MS * 2 ** exponent
+  const base = Math.min(BASE_RETRY_DELAY_MS * 2 ** exponent, MAX_RETRY_DELAY_MS)
   const jitter = RETRY_JITTER_MIN + Math.random() * (RETRY_JITTER_MAX - RETRY_JITTER_MIN)
   return Math.round(base * jitter)
 }
