@@ -230,3 +230,80 @@ pnpm run run:cli:dist
 ```
 
 本仓库没有测试。代码变更完成后至少运行 `pnpm run typecheck` 和 `pnpm run build`，改动入口或打包配置时再运行 `pnpm run run:cli:dist`。
+
+## 调试桌面端
+
+桌面端没有自动化测试，排查界面行为时用 Electron 的远程调试端口加 CDP 脚本，在渲染进程里直接执行 JS。
+
+- 构建后带上调试端口启动：
+
+```bash
+cd apps/desktop
+pnpm run build
+./node_modules/.bin/electron . --remote-debugging-port=9222 > /tmp/vanta-desktop.log 2>&1 &
+```
+
+窗口不是立刻可用的，先轮询 `http://127.0.0.1:9222/json`，看到 `type: "page"` 的目标再执行脚本。每次排查换一个端口，方便结束时用 `pkill -f "remote-debugging-port=<端口>"` 精确关掉自己启动的实例。
+
+- 在仓库外放一个执行脚本（Node 22 起自带全局 `fetch` 和 `WebSocket`，无需依赖）：
+
+```js
+// 用法：node /tmp/cdp.mjs <调试端口> "<页面内表达式>"
+const [port, expr] = process.argv.slice(2)
+const res = await fetch(`http://127.0.0.1:${port}/json`)
+const targets = await res.json()
+const page = targets.find(t => t.type === 'page')
+if (!page) { console.log('no page target', JSON.stringify(targets)); process.exit(1) }
+const ws = new WebSocket(page.webSocketDebuggerUrl)
+await new Promise(r => ws.addEventListener('open', r))
+const reply = await new Promise((resolve) => {
+  ws.addEventListener('message', (e) => {
+    const data = JSON.parse(e.data)
+    if (data.id === 1) resolve(data)
+  })
+  ws.send(JSON.stringify({
+    id: 1,
+    method: 'Runtime.evaluate',
+    params: { expression: expr, awaitPromise: true, returnByValue: true }
+  }))
+})
+console.log(JSON.stringify(reply.result?.result?.value ?? reply, null, 2))
+ws.close()
+```
+
+`awaitPromise: true` 允许表达式里写 async 函数，`returnByValue: true` 把返回值序列化成 JSON。preload 暴露的 `window.vanta` 包含 `openWorkspace`、`listSessions`、`resumeSession`、`createSession`、`deleteSession`、`submit`、`abort` 等方法，在页面里调用它等价于用户点击。
+
+- 常用写法：
+
+```js
+// 打开工作区、恢复会话并读取 DOM 指标
+(async () => {
+  const path = '/Users/admin/code/vanta'
+  await window.vanta.openWorkspace(path)
+  const sessions = await window.vanta.listSessions(path)
+  await window.vanta.resumeSession(sessions[0].id, path)
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+  return { elements: document.querySelectorAll('*').length }
+})()
+
+// 测一段操作从发起到画完的耗时
+(async () => {
+  const t0 = performance.now()
+  await window.vanta.resumeSession(id, path)
+  const ipc = performance.now() - t0
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+  return { ipc, total: performance.now() - t0 }
+})()
+
+// 模拟滚动或点击
+scroll.scrollTop -= 600
+document.querySelector('button')?.click()
+```
+
+- 结束前清理：
+  - `pkill -f "remote-debugging-port=<端口>"` 关掉自己启动的实例。
+  - 桌面端和日常使用共用同一份 userData，`localStorage` 里的界面状态（例如 `vanta.sidebarCollapsed`）改动会保留，测完要改回原值。
+  - 测试造的会话用 `window.vanta.deleteSession(id, path)` 删除，避免污染 `~/.vanta/agent/sessions/`。
+  - 每次启动应用会新建一个空会话，这是现有行为，不属于测试残留。
+
+- 局限：脚本只能看 DOM 结构、尺寸和耗时，无法判断像素级显示效果。需要视觉确认时可以用 CDP 的 `Page.captureScreenshot` 截图后再看。
